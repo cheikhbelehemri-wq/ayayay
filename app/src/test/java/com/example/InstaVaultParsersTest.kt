@@ -1,9 +1,12 @@
 package com.example
 
 import com.example.data.db.FollowerEntity
+import com.example.data.db.MediaPathId
 import com.example.parser.ActivityParser
 import com.example.parser.ArabicDateParser
 import com.example.parser.FollowersParser
+import com.example.parser.MediaClassifier
+import com.example.parser.MediaLinkResolver
 import com.example.parser.MessagesParser
 import com.example.parser.TextEncodingUtils
 import com.example.parser.ZipExportScanner
@@ -14,6 +17,8 @@ import java.util.TimeZone
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -209,5 +214,122 @@ class InstaVaultParsersTest {
         val okFile = ZipExportScanner.safeChildFile(baseDir, "media/posts/img.jpg")
         assertTrue(okFile != null)
         assertEquals(null, ZipExportScanner.safeChildFile(baseDir, "../outside.jpg"))
+    }
+
+    @Test
+    fun `MediaClassifier accurately classifies real insta_scan paths`() {
+        val now = 1767000000000L
+
+        // 1. Template asset Instagram-Logo.png must be skipped from personal gallery
+        assertNull(
+            MediaClassifier.classify("files/Instagram-Logo.png", "Instagram-Logo.png", now)
+        )
+
+        // 2. Audio .mp4 inside inbox/*/audio/ MUST be audio (2,546 real files!)
+        val audioMp4 = MediaClassifier.classify(
+            "your_instagram_activity/messages/inbox/alaa_123/audio/123456.mp4",
+            "123456.mp4",
+            now
+        )
+        assertNotNull(audioMp4)
+        assertEquals("audio", audioMp4!!.type)
+        assertEquals("message", audioMp4.source)
+
+        // 3. Extensionless audio inside inbox/*/audio/ (40 real files!)
+        val extlessAudio = MediaClassifier.classify(
+            "your_instagram_activity/messages/inbox/alaa_123/audio/1028911386543067",
+            "1028911386543067",
+            now
+        )
+        assertNotNull(extlessAudio)
+        assertEquals("audio", extlessAudio!!.type)
+        assertFalse(extlessAudio.hasExtension)
+
+        // 4. Extensionless photo inside inbox/*/photos/ (104 real files!)
+        val extlessPhoto = MediaClassifier.classify(
+            "your_instagram_activity/messages/inbox/alaa_123/photos/9988776655",
+            "9988776655",
+            now,
+            detectedFormat = MediaClassifier.DetectedFormat("jpg", "image/jpeg")
+        )
+        assertNotNull(extlessPhoto)
+        assertEquals("photo", extlessPhoto!!.type)
+        assertEquals("message", extlessPhoto.source)
+        assertFalse(extlessPhoto.hasExtension)
+        assertEquals("9988776655.jpg", MediaClassifier.suggestedExportName("9988776655", false, extlessPhoto.mimeType, extlessPhoto.type))
+
+        // 5. .webp inside messages/photos/ (22 shared stickers) => sticker + message_shared
+        val sharedSticker = MediaClassifier.classify(
+            "your_instagram_activity/messages/photos/445566.webp",
+            "445566.webp",
+            now
+        )
+        assertNotNull(sharedSticker)
+        assertEquals("sticker", sharedSticker!!.type)
+        assertEquals("message_shared", sharedSticker.source)
+
+        // 6. .webp inside messages/inbox/*/photos/ (19 stickers) => sticker + message
+        val inboxSticker = MediaClassifier.classify(
+            "your_instagram_activity/messages/inbox/alaa_123/photos/778899.webp",
+            "778899.webp",
+            now
+        )
+        assertNotNull(inboxSticker)
+        assertEquals("sticker", inboxSticker!!.type)
+        assertEquals("message", inboxSticker.source)
+
+        // 7. .webp inside media/stories/ or media/posts/ MUST NOT be sticker!
+        val storyWebp = MediaClassifier.classify(
+            "media/stories/202612/story_1.webp",
+            "story_1.webp",
+            now
+        )
+        assertNotNull(storyWebp)
+        assertEquals("photo", storyWebp!!.type)
+        assertEquals("story", storyWebp.source)
+        assertEquals("202612", storyWebp.monthBucket)
+
+        val postWebp = MediaClassifier.classify(
+            "media/posts/202611/post_1.webp",
+            "post_1.webp",
+            now
+        )
+        assertNotNull(postWebp)
+        assertEquals("photo", postWebp!!.type)
+        assertEquals("post", postWebp.source)
+
+        // 8. Magic-byte detection for JPEG, PNG, OGG, WebP
+        assertEquals("jpg", MediaClassifier.detectFormatFromHeader(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()))?.ext)
+        assertEquals("png", MediaClassifier.detectFormatFromHeader(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47))?.ext)
+        assertEquals("ogg", MediaClassifier.detectFormatFromHeader("OggS\u0000".toByteArray(Charsets.US_ASCII))?.ext)
+        assertEquals("webp", MediaClassifier.detectFormatFromHeader("RIFF1234WEBP".toByteArray(Charsets.US_ASCII))?.ext)
+
+        // 9. AI conversation regex matches real export filenames
+        val aiPath = "your_instagram_activity/messages/ai_conversations/threadformailbox2671305516573963_944222591609296.html"
+        assertTrue(MediaClassifier.AI_CONVERSATION_REGEX.containsMatchIn(aiPath))
+    }
+
+    @Test
+    fun `MediaLinkResolver resolves exact folder and shared stickers without cross-thread collision`() {
+        val entries = listOf(
+            MediaPathId(1L, "your_instagram_activity/messages/inbox/thread_a/photos/dup.jpg"),
+            MediaPathId(2L, "your_instagram_activity/messages/inbox/thread_b/photos/dup.jpg"),
+            MediaPathId(3L, "your_instagram_activity/messages/photos/shared_sticker.webp"),
+            MediaPathId(4L, "your_instagram_activity/messages/inbox/thread_a/audio/unique_voice")
+        )
+        val resolver = MediaLinkResolver(entries)
+
+        // Same filename in two threads resolves to the CURRENT thread's copy
+        assertEquals(1L, resolver.resolve("photos/dup.jpg", "your_instagram_activity/messages/inbox/thread_a"))
+        assertEquals(2L, resolver.resolve("photos/dup.jpg", "your_instagram_activity/messages/inbox/thread_b"))
+
+        // Shared messages/photos sticker resolves from any thread
+        assertEquals(3L, resolver.resolve("shared_sticker.webp", "your_instagram_activity/messages/inbox/thread_b"))
+
+        // Globally unique filename resolves cleanly
+        assertEquals(4L, resolver.resolve("unique_voice", "your_instagram_activity/messages/inbox/other"))
+
+        // Unknown file returns null safely
+        assertNull(resolver.resolve("does_not_exist.jpg", "your_instagram_activity/messages/inbox/thread_a"))
     }
 }

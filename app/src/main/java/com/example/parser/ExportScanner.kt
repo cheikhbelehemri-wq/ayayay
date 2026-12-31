@@ -136,23 +136,35 @@ class ExportScanner(
             return ScanProgress("cancelled", "", allFiles.size, htmlFiles.size, 0, mediaCount, 0)
         }
 
-        // Partition HTML files: message thread files grouped by thread folder vs all other HTML files
-        val threadFileRegex = Regex(
-            """your_instagram_activity/messages/(inbox|broadcast|message_requests)/([^/]+)/(message|replies)_(\d+)\.html$""",
-            RegexOption.IGNORE_CASE
+        // Partition HTML files: message thread files (inbox/broadcast/message_requests/ai_conversations) vs all other HTML
+        data class ThreadHtmlEntry(
+            val file: DiscoveredFile,
+            val category: String,
+            val folderId: String,
+            val fileOrder: Int
         )
 
-        val threadGroups = LinkedHashMap<String, MutableList<Pair<DiscoveredFile, MatchResult>>>()
+        val threadGroups = LinkedHashMap<String, MutableList<ThreadHtmlEntry>>()
         val otherHtmlFiles = ArrayList<DiscoveredFile>()
 
         for (file in htmlFiles) {
             val normalizedPath = file.relativePath.replace('\\', '/')
-            val match = threadFileRegex.find(normalizedPath)
-            if (match != null) {
-                val category = match.groupValues[1].lowercase(Locale.ROOT)
-                val folderId = match.groupValues[2]
+            val stdMatch = MediaClassifier.THREAD_FILE_REGEX.find(normalizedPath)
+            val aiMatch = if (stdMatch == null) MediaClassifier.AI_CONVERSATION_REGEX.find(normalizedPath) else null
+            if (stdMatch != null) {
+                val category = stdMatch.groupValues[1].lowercase(Locale.ROOT)
+                val folderId = stdMatch.groupValues[2]
+                val fileOrder = stdMatch.groupValues[4].toIntOrNull() ?: MessagesParser.extractFileOrder(file.displayName)
                 val threadKey = "$category/$folderId"
-                threadGroups.getOrPut(threadKey) { mutableListOf() }.add(file to match)
+                threadGroups.getOrPut(threadKey) { mutableListOf() }.add(
+                    ThreadHtmlEntry(file, category, folderId, fileOrder)
+                )
+            } else if (aiMatch != null) {
+                val folderId = aiMatch.groupValues[1]
+                val threadKey = "ai_conversations/$folderId"
+                threadGroups.getOrPut(threadKey) { mutableListOf() }.add(
+                    ThreadHtmlEntry(file, "ai_conversations", folderId, 1)
+                )
             } else {
                 otherHtmlFiles.add(file)
             }
@@ -280,33 +292,38 @@ class ExportScanner(
             onProgress(ScanProgress("html", file.displayName, allFiles.size, htmlFiles.size, htmlProcessed, mediaCount, errorCount))
         }
 
-        // Phase 4: Parse grouped message threads (message_1.html, message_2.html, ...)
-        for ((threadId, filePairs) in threadGroups) {
+        // Phase 4: Parse grouped message threads (message_1.html, ..., replies_1.html, ai_conversations/threadformailbox*.html)
+        val linkResolver = MediaLinkResolver(db.mediaDao().getAllPathIds())
+        val threadLogBatch = ArrayList<ParseLogEntity>(200)
+
+        for ((threadId, entries) in threadGroups) {
             if (isCancelled()) break
 
-            val alreadyAllDone = !fullReindex && filePairs.all { (f, _) ->
-                val s = db.parseLogDao().getStatus(f.relativePath)
+            val alreadyAllDone = !fullReindex && entries.all { entry ->
+                val s = db.parseLogDao().getStatus(entry.file.relativePath)
                 s == "ok" || s == "empty"
             }
             if (alreadyAllDone) {
-                htmlProcessed += filePairs.size
+                htmlProcessed += entries.size
                 continue
             }
 
-            val firstCategory = filePairs.first().second.groupValues[1].lowercase(Locale.ROOT)
-            val folderId = filePairs.first().second.groupValues[2]
-            val folderPath = filePairs.first().first.relativePath.substringBeforeLast('/')
+            val firstCategory = entries.first().category
+            val folderId = entries.first().folderId
+            val folderPath = entries.first().file.relativePath.replace('\\', '/').substringBeforeLast('/', "")
 
             // Sort message files descending by file number so message_3 (oldest) is inserted before message_1 (newest)
-            val orderedFiles = filePairs.sortedByDescending { (f, m) ->
-                m.groupValues[4].toIntOrNull() ?: MessagesParser.extractFileOrder(f.displayName)
-            }
+            val orderedFiles = entries.sortedByDescending { it.fileOrder }
 
             db.reactionDao().deleteByThread(threadId)
             db.messageDao().deleteByThread(threadId)
             db.mediaDao().unlinkThread(threadId)
 
-            var threadTitle = folderId.substringBefore('_').ifBlank { folderId }
+            var threadTitle = if (firstCategory == "ai_conversations") {
+                "AI • ${folderId.substringBefore('_').take(24)}"
+            } else {
+                folderId.substringBefore('_').ifBlank { folderId }
+            }
             var totalMessages = 0
             var lastTimestamp = 0L
             var lastPreview = ""
@@ -314,10 +331,11 @@ class ExportScanner(
             var threadHasMedia = false
             val distinctSenders = HashSet<String>()
 
-            for ((file, match) in orderedFiles) {
+            for (entry in orderedFiles) {
                 if (isCancelled()) break
+                val file = entry.file
                 val start = System.currentTimeMillis()
-                val fileOrder = match.groupValues[4].toIntOrNull() ?: MessagesParser.extractFileOrder(file.displayName)
+                val fileOrder = entry.fileOrder
                 var count = 0
                 var status = "ok"
                 var errorMsg = ""
@@ -341,7 +359,7 @@ class ExportScanner(
                     val msgList = parsedFile.messagesOldestFirst
                     count = msgList.size
                     if (msgList.isNotEmpty()) {
-                        // Insert in chunks of 200 and link reactions + media
+                        // Insert in chunks of 200 and link reactions + media via O(1) MediaLinkResolver
                         for (chunk in msgList.chunked(200)) {
                             val ids = db.messageDao().insertAll(chunk.map { it.entity })
                             val reactionBatch = mutableListOf<ReactionEntity>()
@@ -361,11 +379,9 @@ class ExportScanner(
                                     reactionBatch.add(r.copy(messageId = msgId))
                                 }
                                 parsed.mediaRefs.forEach { ref ->
-                                    val cleanSuffix = ref.replace('\\', '/').substringAfter("your_instagram_activity/").trimStart('/')
-                                    val linked = db.mediaDao().linkByPathSuffix(cleanSuffix, msgId, threadId)
-                                    if (linked == 0) {
-                                        val fileName = ref.substringAfterLast('/')
-                                        db.mediaDao().linkByPathSuffix(fileName, msgId, threadId)
+                                    val resolvedId = linkResolver.resolve(ref, folderPath)
+                                    if (resolvedId != null) {
+                                        db.mediaDao().linkToMessage(resolvedId, msgId, threadId)
                                     }
                                 }
                             }
@@ -383,7 +399,7 @@ class ExportScanner(
                 }
 
                 htmlProcessed++
-                db.parseLogDao().upsert(
+                threadLogBatch.add(
                     ParseLogEntity(
                         path = file.relativePath,
                         category = "messages_$firstCategory",
@@ -395,6 +411,10 @@ class ExportScanner(
                         durationMs = System.currentTimeMillis() - start
                     )
                 )
+                if (threadLogBatch.size >= 100) {
+                    db.parseLogDao().upsertAll(threadLogBatch)
+                    threadLogBatch.clear()
+                }
                 onProgress(ScanProgress("messages", threadTitle, allFiles.size, htmlFiles.size, htmlProcessed, mediaCount, errorCount))
             }
 
@@ -414,6 +434,10 @@ class ExportScanner(
                     )
                 )
             }
+        }
+        if (threadLogBatch.isNotEmpty()) {
+            db.parseLogDao().upsertAll(threadLogBatch)
+            threadLogBatch.clear()
         }
 
         val finalPhase = if (isCancelled()) "cancelled" else "done"
@@ -505,61 +529,46 @@ class ExportScanner(
     }
 
     private fun classifyMedia(file: DiscoveredFile): MediaEntity? {
-        val lowerPath = file.relativePath.lowercase(Locale.ROOT)
-        val ext = TextEncodingUtils.fileExtension(file.displayName)
-        val isExtlessAudio = TextEncodingUtils.isAudioFileWithoutExtension(lowerPath, file.displayName)
+        val pre = MediaClassifier.classify(
+            relPath = file.relativePath,
+            fileName = file.displayName,
+            modified = file.lastModified,
+            declaredMime = file.mimeType,
+            sizeBytes = file.sizeBytes
+        ) ?: return null
 
-        val isPhoto = ext in setOf("jpg", "jpeg", "png", "gif", "heic") || (ext == "webp" && !lowerPath.contains("sticker"))
-        val isSticker = lowerPath.contains("sticker") && ext in setOf("webp", "png", "gif")
-        val isVideo = ext in setOf("mp4", "mov", "webm", "mkv", "3gp", "avi") && !lowerPath.contains("/audio/")
-        val isAudio = isExtlessAudio || ext in setOf("ogg", "opus", "mp3", "m4a", "aac", "wav") || (lowerPath.contains("/audio/") && ext == "mp4")
+        val detected = if (!pre.hasExtension) {
+            runCatching {
+                openStream(file.uri)?.use { stream ->
+                    val buf = ByteArray(16)
+                    val n = stream.read(buf)
+                    if (n > 0) MediaClassifier.detectFormatFromHeader(buf, n) else null
+                }
+            }.getOrNull()
+        } else null
 
-        if (!isPhoto && !isSticker && !isVideo && !isAudio) return null
-
-        val type = when {
-            isSticker -> "sticker"
-            isAudio -> "audio"
-            isVideo -> "video"
-            else -> "photo"
-        }
-
-        val source = when {
-            lowerPath.contains("media/stories/") -> "story"
-            lowerPath.contains("media/posts/") -> "post"
-            lowerPath.contains("media/reposts/") -> "repost"
-            lowerPath.contains("/messages/") -> "message"
-            else -> "other"
-        }
-
-        val monthBucket = Regex("(?:stories|posts|reposts)/(\\d{6})/").find(lowerPath)?.groupValues?.getOrNull(1)
-            ?: if (file.lastModified > 0L) {
-                java.text.SimpleDateFormat("yyyyMM", Locale.US).format(java.util.Date(file.lastModified))
-            } else {
-                ""
-            }
-
-        val resolvedMime = when {
-            file.mimeType.isNotBlank() && file.mimeType != "application/octet-stream" -> file.mimeType
-            type == "audio" && (ext == "ogg" || isExtlessAudio) -> "audio/ogg"
-            type == "audio" && ext == "mp4" -> "audio/mp4"
-            type == "audio" -> "audio/*"
-            type == "video" -> "video/mp4"
-            ext == "webp" -> "image/webp"
-            ext == "png" -> "image/png"
-            else -> "image/jpeg"
-        }
+        val meta = if (detected != null) {
+            MediaClassifier.classify(
+                relPath = file.relativePath,
+                fileName = file.displayName,
+                modified = file.lastModified,
+                declaredMime = file.mimeType,
+                detectedFormat = detected,
+                sizeBytes = file.sizeBytes
+            ) ?: pre
+        } else pre
 
         return MediaEntity(
             uri = file.uri.toString(),
             relativePath = file.relativePath,
             displayName = file.displayName,
-            mimeType = resolvedMime,
-            type = type,
-            source = source,
-            monthBucket = monthBucket,
+            mimeType = meta.mimeType,
+            type = meta.type,
+            source = meta.source,
+            monthBucket = meta.monthBucket,
             takenAt = file.lastModified,
             sizeBytes = file.sizeBytes,
-            hasExtension = ext.isNotEmpty()
+            hasExtension = meta.hasExtension
         )
     }
 }

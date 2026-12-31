@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,25 +28,31 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,10 +74,12 @@ import com.example.data.db.ThreadEntity
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.InlineAudioPlayer
 import com.example.ui.components.MediaViewerDialog
+import com.example.ui.components.formatCount
 import com.example.ui.components.formatTimeOnly
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.openExternalUrl
 import com.example.ui.i18n.LocalVaultStrings
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,7 +93,9 @@ fun ChatDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalVaultStrings.current
+    val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var searchQuery by remember { mutableStateOf("") }
     var searchVisible by remember { mutableStateOf(false) }
     var mediaOnly by remember { mutableStateOf(false) }
@@ -110,11 +123,44 @@ fun ChatDetailScreen(
     }
 
     val listState = rememberLazyListState()
+    val showJumpToBottom by remember {
+        derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 12 && lastVisible < total - 3
+        }
+    }
 
     Scaffold(
         modifier = modifier,
+        containerColor = cs.background,
+        floatingActionButton = {
+            AnimatedVisibility(
+                visible = showJumpToBottom && filteredMessages.isNotEmpty(),
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        scope.launch {
+                            listState.animateScrollToItem((filteredMessages.size - 1).coerceAtLeast(0))
+                        }
+                    },
+                    containerColor = cs.surface,
+                    contentColor = cs.primary,
+                    elevation = FloatingActionButtonDefaults.elevation(3.dp),
+                    modifier = Modifier.testTag("chat_jump_bottom")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = strings.jumpToBottom
+                    )
+                }
+            }
+        },
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surface),
                 title = {
                     Column {
                         Text(
@@ -126,9 +172,9 @@ fun ChatDetailScreen(
                         )
                         if (thread != null) {
                             Text(
-                                text = "${filteredMessages.size} ${strings.messageCountSuffix}",
+                                text = "${formatCount(filteredMessages.size)} ${strings.messageCountSuffix}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = cs.onSurfaceVariant
                             )
                         }
                     }
@@ -157,41 +203,49 @@ fun ChatDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (searchVisible) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text(strings.searchInChat) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .testTag("chat_search_input")
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilterChip(
-                    selected = mediaOnly,
-                    onClick = { mediaOnly = !mediaOnly },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.PermMedia,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+            Surface(color = cs.surface) {
+                Column {
+                    AnimatedVisibility(visible = searchVisible) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text(strings.searchInChat) },
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = cs.primary) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                unfocusedBorderColor = cs.outlineVariant,
+                                focusedBorderColor = cs.primary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("chat_search_input")
                         )
-                    },
-                    label = { Text(strings.mediaOnlyFilter) },
-                    modifier = Modifier.testTag("chat_media_only_chip")
-                )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = mediaOnly,
+                            onClick = { mediaOnly = !mediaOnly },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.PermMedia,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(strings.mediaOnlyFilter) },
+                            modifier = Modifier.testTag("chat_media_only_chip")
+                        )
+                    }
+                }
             }
 
             if (filteredMessages.isEmpty()) {
@@ -221,12 +275,13 @@ fun ChatDetailScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                    color = cs.surfaceVariant.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.5f))
                                 ) {
                                     Text(
                                         text = curDate,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = cs.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                                     )
                                 }
@@ -243,7 +298,7 @@ fun ChatDetailScreen(
                                 Text(
                                     text = msg.text,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = cs.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(horizontal = 24.dp)
                                 )
@@ -299,16 +354,15 @@ private fun MessageBubble(
         ) {
             Surface(
                 shape = RoundedCornerShape(
-                    topStart = 18.dp,
-                    topEnd = 18.dp,
-                    bottomStart = if (isMine) 18.dp else 4.dp,
-                    bottomEnd = if (isMine) 4.dp else 18.dp
+                    topStart = 20.dp,
+                    topEnd = 20.dp,
+                    bottomStart = if (isMine) 20.dp else 5.dp,
+                    bottomEnd = if (isMine) 5.dp else 20.dp
                 ),
                 color = bubbleColor,
-                tonalElevation = if (isMine) 0.dp else 1.dp
+                border = if (isMine) null else BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f))
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    // Sender name (verbatim from h2, e.g. ✖️ or Alaa •_ Boudjamaa)
                     Text(
                         text = msg.sender,
                         style = MaterialTheme.typography.labelSmall,
@@ -316,7 +370,6 @@ private fun MessageBubble(
                         color = subColor
                     )
 
-                    // Attachments
                     attachments.forEach { att ->
                         Spacer(Modifier.height(6.dp))
                         when (att.type) {
@@ -328,11 +381,36 @@ private fun MessageBubble(
                                     isMine = isMine
                                 )
                             }
+                            "sticker" -> {
+                                Box(
+                                    modifier = Modifier
+                                        .size(148.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            if (isMine) cs.onPrimary.copy(alpha = 0.1f)
+                                            else cs.surfaceVariant.copy(alpha = 0.55f)
+                                        )
+                                        .clickable { onMediaClick(att) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(Uri.parse(att.uri))
+                                            .size(384)
+                                            .build(),
+                                        contentDescription = strings.stickerAttachment,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(8.dp)
+                                    )
+                                }
+                            }
                             "video" -> {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(170.dp)
+                                        .height(175.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(Color.Black.copy(alpha = 0.2f))
                                         .clickable { onMediaClick(att) },
@@ -381,7 +459,6 @@ private fun MessageBubble(
                         }
                     }
 
-                    // Shared IG link card
                     if (msg.shareUrl.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Surface(
@@ -432,7 +509,6 @@ private fun MessageBubble(
                         )
                     }
 
-                    // Timestamp
                     if (msg.timestamp > 0L) {
                         Spacer(Modifier.height(3.dp))
                         Text(
@@ -445,7 +521,6 @@ private fun MessageBubble(
                 }
             }
 
-            // Reactions row
             if (msgReactions.isNotEmpty()) {
                 Row(
                     modifier = Modifier.padding(top = 2.dp, start = 6.dp, end = 6.dp),
@@ -455,7 +530,7 @@ private fun MessageBubble(
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = cs.surfaceVariant,
-                            tonalElevation = 1.dp
+                            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.5f))
                         ) {
                             Text(
                                 text = "${r.emoji} ${r.reactor}".trim(),

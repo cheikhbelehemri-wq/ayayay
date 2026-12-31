@@ -4,6 +4,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,21 +36,28 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -60,12 +68,17 @@ import com.example.data.db.FollowerKindCount
 import com.example.data.db.MediaTypeCount
 import com.example.data.db.ParseLogEntity
 import com.example.data.prefs.VaultSettings
+import com.example.ui.components.formatCount
 import com.example.ui.components.formatFileSize
 import com.example.ui.i18n.LocalVaultStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.StatusErrorRed
+import com.example.ui.theme.StatusErrorRedDark
 import com.example.ui.theme.StatusOkGreen
+import com.example.ui.theme.StatusOkGreenDark
 import com.example.ui.theme.StatusWarnAmber
+import com.example.ui.theme.StatusWarnAmberDark
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,6 +89,7 @@ fun DiagnosticsScreen(
     followerCounts: List<FollowerKindCount>,
     mediaCounts: List<MediaTypeCount>,
     extensionlessAudioCount: Int,
+    extensionlessPhotoCount: Int,
     activityCounts: List<CategoryCount>,
     threadsCount: Int,
     messagesCount: Int,
@@ -84,12 +98,19 @@ fun DiagnosticsScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalVaultStrings.current
+    val cs = MaterialTheme.colorScheme
+    val isDark = LocalIsDarkTheme.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var statusFilter by remember { mutableStateOf("html") } // html, all, ok, empty, error, non_html
+    val okColor = if (isDark) StatusOkGreenDark else StatusOkGreen
+    val warnColor = if (isDark) StatusWarnAmberDark else StatusWarnAmber
+    val errColor = if (isDark) StatusErrorRedDark else StatusErrorRed
+
+    var statusFilter by remember { mutableStateOf("html") }
     var searchQuery by remember { mutableStateOf("") }
     var expandedPath by remember { mutableStateOf<String?>(null) }
+    var visibleLimit by remember { mutableIntStateOf(200) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -107,10 +128,11 @@ fun DiagnosticsScreen(
     }
 
     val htmlProcessed by remember(logs) { derivedStateOf { logs.count { it.isHtml } } }
-    val htmlErrors by remember(logs) { derivedStateOf { logs.count { it.isHtml && it.status == "error" } } }
+    val allErrors by remember(logs) { derivedStateOf { logs.count { it.status == "error" } } }
     val htmlFound = settings.totalHtmlFiles
     val htmlDelta = (htmlFound - htmlProcessed).coerceAtLeast(0)
-    val isCoveragePerfect = htmlFound > 0 && htmlFound == htmlProcessed && htmlErrors == 0
+    val coverageRatio = if (htmlFound > 0) (htmlProcessed.toFloat() / htmlFound.toFloat()).coerceIn(0f, 1f) else 0f
+    val isCoveragePerfect = htmlFound > 0 && htmlFound <= htmlProcessed && allErrors == 0
 
     val filteredLogs by remember(logs, statusFilter, searchQuery) {
         derivedStateOf {
@@ -127,22 +149,30 @@ fun DiagnosticsScreen(
         }
     }
 
-    val sectionMetrics = remember(followerCounts, mediaCounts, extensionlessAudioCount, activityCounts, threadsCount, messagesCount) {
+    val stickersCount = mediaCounts.firstOrNull { it.type == "sticker" }?.count ?: 0
+    val sectionMetrics = remember(
+        followerCounts, mediaCounts, extensionlessAudioCount, extensionlessPhotoCount, stickersCount,
+        activityCounts, threadsCount, messagesCount, strings
+    ) {
         buildList {
-            followerCounts.forEach { add("followers:${it.kind}" to it.count) }
-            add("threads" to threadsCount)
-            add("messages" to messagesCount)
+            add(strings.groupThreads to threadsCount)
+            add(strings.groupMessages to messagesCount)
             mediaCounts.forEach { add("media:${it.type}" to it.count) }
+            add(strings.stickersCountLabel to stickersCount)
             add(strings.extensionlessAudioLabel to extensionlessAudioCount)
-            activityCounts.forEach { add(it.category to it.count) }
+            add(strings.extensionlessPhotoLabel to extensionlessPhotoCount)
+            followerCounts.forEach { add("followers:${it.kind}" to it.count) }
+            activityCounts.forEach { add(strings.activityCategoryLabel(it.category) to it.count) }
         }
     }
 
     Scaffold(
         modifier = modifier,
+        containerColor = cs.background,
         topBar = {
             TopAppBar(
-                title = { Text(strings.diagnosticsTitle) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surface),
+                title = { Text(strings.diagnosticsTitle, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("diagnostics_back_button")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
@@ -158,12 +188,14 @@ fun DiagnosticsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Coverage card
+            // Coverage summary card with visual progress bar
             item {
+                val badgeColor = if (isCoveragePerfect) okColor else if (allErrors > 0) errColor else warnColor
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.8f))
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -178,7 +210,7 @@ fun DiagnosticsScreen(
                             )
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = if (isCoveragePerfect) StatusOkGreen.copy(alpha = 0.14f) else StatusWarnAmber.copy(alpha = 0.16f)
+                                color = badgeColor.copy(alpha = 0.14f)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -186,19 +218,33 @@ fun DiagnosticsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (isCoveragePerfect) Icons.Filled.CheckCircle else if (htmlErrors > 0) Icons.Filled.ErrorOutline else Icons.Outlined.WarningAmber,
+                                        imageVector = if (isCoveragePerfect) Icons.Filled.CheckCircle else if (allErrors > 0) Icons.Filled.ErrorOutline else Icons.Outlined.WarningAmber,
                                         contentDescription = null,
-                                        tint = if (isCoveragePerfect) StatusOkGreen else if (htmlErrors > 0) StatusErrorRed else StatusWarnAmber,
+                                        tint = badgeColor,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
                                         text = if (isCoveragePerfect) strings.coverageMatched else "${strings.coverageGapPrefix} $htmlDelta",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isCoveragePerfect) StatusOkGreen else StatusWarnAmber,
+                                        color = badgeColor,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
+                        }
+
+                        if (htmlFound > 0) {
+                            Spacer(Modifier.height(10.dp))
+                            LinearProgressIndicator(
+                                progress = { coverageRatio },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = badgeColor,
+                                trackColor = badgeColor.copy(alpha = 0.16f),
+                                strokeCap = StrokeCap.Round
+                            )
                         }
 
                         Spacer(Modifier.height(12.dp))
@@ -206,16 +252,16 @@ fun DiagnosticsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            DiagMetricBox(strings.htmlFoundLabel, "$htmlFound", Modifier.weight(1f))
-                            DiagMetricBox(strings.htmlProcessedLabel, "$htmlProcessed", Modifier.weight(1f))
+                            DiagMetricBox(strings.htmlFoundLabel, formatCount(htmlFound), Modifier.weight(1f))
+                            DiagMetricBox(strings.htmlProcessedLabel, formatCount(htmlProcessed), Modifier.weight(1f))
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            DiagMetricBox(strings.totalDiscoveredLabel, "${settings.totalDiscoveredFiles}", Modifier.weight(1f))
-                            DiagMetricBox(strings.totalLoggedLabel, "${logs.size}", Modifier.weight(1f))
+                            DiagMetricBox(strings.totalDiscoveredLabel, formatCount(settings.totalDiscoveredFiles), Modifier.weight(1f))
+                            DiagMetricBox(strings.totalLoggedLabel, formatCount(logs.size), Modifier.weight(1f))
                         }
 
                         Spacer(Modifier.height(14.dp))
@@ -239,8 +285,9 @@ fun DiagnosticsScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.8f))
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         sectionMetrics.chunked(2).forEach { pair ->
@@ -254,10 +301,10 @@ fun DiagnosticsScreen(
                                     Surface(
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                        color = cs.surfaceVariant.copy(alpha = 0.65f)
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -268,12 +315,13 @@ fun DiagnosticsScreen(
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f)
                                             )
+                                            Spacer(Modifier.width(6.dp))
                                             Text(
-                                                text = "$count",
+                                                text = formatCount(count),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
+                                                color = cs.primary
                                             )
                                         }
                                     }
@@ -285,15 +333,22 @@ fun DiagnosticsScreen(
                 }
             }
 
-            // File log filter controls
+            // Search + filter chips
             item {
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    onValueChange = {
+                        searchQuery = it
+                        visibleLimit = 200
+                    },
                     placeholder = { Text(strings.searchHint) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = cs.primary) },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedBorderColor = cs.outlineVariant,
+                        focusedBorderColor = cs.primary
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("diagnostics_search_input")
@@ -311,13 +366,16 @@ fun DiagnosticsScreen(
                         "html" to "HTML ($htmlProcessed)",
                         "ok" to strings.statusOk,
                         "empty" to strings.statusEmpty,
-                        "error" to "${strings.statusError} ($htmlErrors)",
+                        "error" to "${strings.statusError} ($allErrors)",
                         "non_html" to strings.statusOther,
                         "all" to strings.filterAll
                     ).forEach { (key, label) ->
                         FilterChip(
                             selected = statusFilter == key,
-                            onClick = { statusFilter = key },
+                            onClick = {
+                                statusFilter = key
+                                visibleLimit = 200
+                            },
                             label = { Text(label) },
                             modifier = Modifier.testTag("diag_filter_$key")
                         )
@@ -325,14 +383,23 @@ fun DiagnosticsScreen(
                 }
             }
 
-            // Cap visible rows for snappy rendering while keeping full count in JSON export
-            items(filteredLogs.take(400), key = { it.path }) { entry ->
+            val visibleLogs = filteredLogs.take(visibleLimit)
+            item {
+                Text(
+                    text = String.format(strings.showingOfFormat, visibleLogs.size, filteredLogs.size),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+
+            items(visibleLogs, key = { it.path }) { entry ->
                 val isExpanded = expandedPath == entry.path
                 val statusColor = when (entry.status) {
-                    "ok" -> StatusOkGreen
-                    "empty" -> StatusWarnAmber
-                    "error" -> StatusErrorRed
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    "ok" -> okColor
+                    "empty" -> warnColor
+                    "error" -> errColor
+                    else -> cs.onSurfaceVariant
                 }
                 val statusLabel = when (entry.status) {
                     "ok" -> strings.statusOk
@@ -345,9 +412,9 @@ fun DiagnosticsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { expandedPath = if (isExpanded) null else entry.path },
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 1.dp
+                    shape = RoundedCornerShape(14.dp),
+                    color = cs.surface,
+                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.65f))
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Row(
@@ -381,17 +448,32 @@ fun DiagnosticsScreen(
                         Text(
                             text = "${formatFileSize(entry.sizeBytes)} • ${entry.itemCount} ${strings.itemsLabel} • ${entry.category}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = cs.onSurfaceVariant
                         )
                         if (isExpanded && entry.errorMessage.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = entry.errorMessage,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = StatusErrorRed,
+                                color = errColor,
                                 fontFamily = JetBrainsMonoFontFamily
                             )
                         }
+                    }
+                }
+            }
+
+            if (filteredLogs.size > visibleLimit) {
+                item {
+                    OutlinedButton(
+                        onClick = { visibleLimit += 400 },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                            .testTag("diag_load_more")
+                    ) {
+                        Text(strings.loadMore)
                     }
                 }
             }

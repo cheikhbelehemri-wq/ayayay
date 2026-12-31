@@ -15,6 +15,7 @@ import com.example.data.db.FollowerEntity
 import com.example.data.db.FollowerKindCount
 import com.example.data.db.GlobalSearchResults
 import com.example.data.db.MediaEntity
+import com.example.data.db.MediaSourceCount
 import com.example.data.db.MediaTypeCount
 import com.example.data.db.MessageEntity
 import com.example.data.db.ParseLogEntity
@@ -102,7 +103,19 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         emptyList()
     )
 
+    val mediaCountsBySource: StateFlow<List<MediaSourceCount>> = repo.mediaCountsBySourceFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        emptyList()
+    )
+
     val extensionlessAudioCount: StateFlow<Int> = repo.extensionlessAudioCountFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        0
+    )
+
+    val extensionlessPhotoCount: StateFlow<Int> = repo.extensionlessPhotoCountFlow.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
         0
@@ -138,6 +151,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         0
     )
 
+    val totalErrorCount: StateFlow<Int> = repo.totalErrorCountFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        0
+    )
+
     val totalLoggedCount: StateFlow<Int> = repo.totalLoggedCountFlow.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
@@ -147,6 +166,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     // Real-time WorkManager indexing progress
     private val _activeProgress = MutableStateFlow<ScanProgress?>(null)
     val activeProgress: StateFlow<ScanProgress?> = _activeProgress.asStateFlow()
+
+    private val _lastWorkState = MutableStateFlow<WorkInfo.State?>(null)
+    val lastWorkState: StateFlow<WorkInfo.State?> = _lastWorkState.asStateFlow()
 
     // Global search state
     private val _searchQuery = MutableStateFlow("")
@@ -162,7 +184,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val _knownSenders = MutableStateFlow<List<String>>(emptyList())
     val knownSenders: StateFlow<List<String>> = _knownSenders.asStateFlow()
 
-    // Navigation filter shortcut (e.g., open Followers pre-filtered or Activity on saved_post)
+    // Navigation filter state (single source of truth, synced cleanly on navigate)
     val pendingFollowerFilter = MutableStateFlow("all")
     val pendingActivityCategory = MutableStateFlow("all")
 
@@ -170,8 +192,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         WorkManager.getInstance(application)
             .getWorkInfosForUniqueWorkFlow(ExportIndexWorker.UNIQUE_WORK_NAME)
             .map { infos ->
-                val info = infos.firstOrNull() ?: return@map null
-                when (info.state) {
+                val info = infos.firstOrNull() ?: return@map Pair<WorkInfo.State?, ScanProgress?>(null, null)
+                val progress = when (info.state) {
                     WorkInfo.State.RUNNING, WorkInfo.State.ENQUEUED -> {
                         val d = info.progress
                         ScanProgress(
@@ -186,14 +208,38 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             bytesTotal = d.getLong(ExportIndexWorker.KEY_BYTES_TOTAL, 0L)
                         )
                     }
+                    WorkInfo.State.FAILED -> {
+                        val d = info.outputData
+                        ScanProgress(
+                            phase = "error",
+                            currentFile = d.getString(ExportIndexWorker.KEY_CURRENT_FILE).orEmpty(),
+                            totalDiscovered = d.getInt(ExportIndexWorker.KEY_TOTAL_DISCOVERED, 0),
+                            htmlTotal = d.getInt(ExportIndexWorker.KEY_HTML_TOTAL, 0),
+                            htmlProcessed = d.getInt(ExportIndexWorker.KEY_HTML_PROCESSED, 0),
+                            mediaCount = d.getInt(ExportIndexWorker.KEY_MEDIA_COUNT, 0),
+                            errorCount = d.getInt(ExportIndexWorker.KEY_ERROR_COUNT, 1)
+                        )
+                    }
                     else -> null
                 }
+                info.state to progress
             }
             .let { flow ->
                 viewModelScope.launch {
-                    flow.collect { _activeProgress.value = it }
+                    flow.collect { (state, progress) ->
+                        _lastWorkState.value = state
+                        _activeProgress.value = progress
+                    }
                 }
             }
+    }
+
+    fun setFollowerFilter(filter: String) {
+        pendingFollowerFilter.value = filter
+    }
+
+    fun setActivityCategory(category: String) {
+        pendingActivityCategory.value = category
     }
 
     fun onExportFolderPicked(uri: Uri) {
@@ -282,8 +328,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun observeThreadMedia(threadId: String): Flow<List<MediaEntity>> = repo.observeThreadMedia(threadId)
     fun observeThreadReactions(threadId: String): Flow<List<ReactionEntity>> = repo.observeThreadReactions(threadId)
 
-    suspend fun loadMediaPage(type: String, source: String, limit: Int, offset: Int): List<MediaEntity> =
-        repo.getMediaPaged(type, source, limit, offset)
+    suspend fun loadMediaPage(
+        type: String,
+        source: String,
+        limit: Int,
+        offset: Int,
+        sortOrder: String = "newest"
+    ): List<MediaEntity> = repo.getMediaPaged(type, source, limit, offset, sortOrder)
 
     fun observeMediaCount(type: String, source: String): Flow<Int> =
         repo.observeMediaFilteredCount(type, source)

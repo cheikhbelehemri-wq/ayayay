@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,15 +29,18 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -53,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.FollowerEntity
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.formatCount
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.openExternalInstagramProfile
 import com.example.ui.i18n.LocalVaultStrings
@@ -63,12 +68,13 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 fun FollowersScreen(
     allItems: List<FollowerEntity>,
     initialFilter: String,
+    onFilterSelected: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalVaultStrings.current
+    val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
-    var selectedFilter by remember(initialFilter) { mutableStateOf(initialFilter) }
     var searchQuery by remember { mutableStateOf("") }
 
     val followerSet by remember(allItems) {
@@ -78,13 +84,31 @@ fun FollowersScreen(
         derivedStateOf { allItems.filter { it.kind == "following" }.map { it.username.lowercase() }.toSet() }
     }
 
-    val filteredList by remember(allItems, selectedFilter, searchQuery, followerSet, followingSet) {
+    val filterCounts by remember(allItems, followerSet, followingSet) {
         derivedStateOf {
-            val base = when (selectedFilter) {
+            mapOf(
+                "all" to allItems.size,
+                "follower" to allItems.count { it.kind == "follower" },
+                "fans" to allItems.count { it.kind == "follower" && it.username.lowercase() !in followingSet },
+                "not_following_back" to allItems.count { it.kind == "following" && it.username.lowercase() !in followerSet },
+                "following" to allItems.count { it.kind == "following" },
+                "close" to allItems.count { it.kind == "close" },
+                "pending" to allItems.count { it.kind == "pending" },
+                "recent_request" to allItems.count { it.kind == "recent_request" },
+                "unfollowed" to allItems.count { it.kind == "unfollowed" },
+                "restricted" to allItems.count { it.kind == "restricted" },
+                "blocked" to allItems.count { it.kind == "blocked" }
+            )
+        }
+    }
+
+    val filteredList by remember(allItems, initialFilter, searchQuery, followerSet, followingSet) {
+        derivedStateOf {
+            val base = when (initialFilter) {
                 "all" -> allItems
                 "fans" -> allItems.filter { it.kind == "follower" && it.username.lowercase() !in followingSet }
                 "not_following_back" -> allItems.filter { it.kind == "following" && it.username.lowercase() !in followerSet }
-                else -> allItems.filter { it.kind == selectedFilter }
+                else -> allItems.filter { it.kind == initialFilter }
             }
             val q = searchQuery.trim().lowercase()
             if (q.isEmpty()) base else base.filter {
@@ -109,10 +133,20 @@ fun FollowersScreen(
 
     Scaffold(
         modifier = modifier,
+        containerColor = cs.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surface),
                 title = {
-                    Text("${strings.sectionFollowers} (${filteredList.size})")
+                    Column {
+                        Text(strings.sectionFollowers, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "${formatCount(filteredList.size)} ${strings.itemsLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("followers_back_button")) {
@@ -127,46 +161,55 @@ fun FollowersScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(strings.searchHint) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Filled.Close, contentDescription = strings.closeLabel)
+            Surface(color = cs.surface) {
+                Column {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text(strings.searchHint) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = cs.primary) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Filled.Close, contentDescription = strings.closeLabel)
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedBorderColor = cs.outlineVariant,
+                            focusedBorderColor = cs.primary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("followers_search_input")
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        filters.forEach { (key, label) ->
+                            val c = filterCounts[key] ?: 0
+                            FilterChip(
+                                selected = initialFilter == key,
+                                onClick = { onFilterSelected(key) },
+                                label = { Text(if (c > 0) "$label ($c)" else label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = cs.primaryContainer,
+                                    selectedLabelColor = cs.onPrimaryContainer
+                                ),
+                                modifier = Modifier.testTag("followers_filter_$key")
+                            )
                         }
                     }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .testTag("followers_search_input")
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                filters.forEach { (key, label) ->
-                    FilterChip(
-                        selected = selectedFilter == key,
-                        onClick = { selectedFilter = key },
-                        label = { Text(label) },
-                        modifier = Modifier.testTag("followers_filter_$key")
-                    )
                 }
             }
-
-            Spacer(Modifier.height(8.dp))
 
             if (filteredList.isEmpty()) {
                 EmptyStateView(
@@ -177,15 +220,15 @@ fun FollowersScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filteredList, key = { "${it.id}_${it.kind}_${it.username}" }) { person ->
                         val isFan = person.kind == "follower" && person.username.lowercase() !in followingSet
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 1.dp,
+                            color = cs.surface,
+                            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -194,19 +237,20 @@ fun FollowersScreen(
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
+                                Surface(
+                                    modifier = Modifier.size(44.dp),
+                                    shape = CircleShape,
+                                    color = cs.primaryContainer,
+                                    border = BorderStroke(1.5.dp, cs.primary.copy(alpha = 0.35f))
                                 ) {
-                                    Text(
-                                        text = person.username.take(2).uppercase(),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = person.username.take(2).uppercase(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = cs.onPrimaryContainer
+                                        )
+                                    }
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -239,7 +283,7 @@ fun FollowersScreen(
                                     Text(
                                         text = meta,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = cs.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -261,7 +305,7 @@ fun FollowersScreen(
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                                             contentDescription = strings.openInInstagram,
-                                            tint = MaterialTheme.colorScheme.primary
+                                            tint = cs.primary
                                         )
                                     }
                                 }

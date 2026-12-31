@@ -183,6 +183,16 @@ data class MediaTypeCount(
     val count: Int
 )
 
+data class MediaSourceCount(
+    val source: String,
+    val count: Int
+)
+
+data class MediaPathId(
+    val id: Long,
+    val relativePath: String
+)
+
 data class MessageWithMeta(
     val message: MessageEntity,
     val media: List<MediaEntity>,

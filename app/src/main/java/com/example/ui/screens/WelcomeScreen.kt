@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +33,7 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -39,24 +44,34 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.prefs.VaultSettings
 import com.example.parser.ScanProgress
 import com.example.ui.components.IndexingProgressCard
+import com.example.ui.components.formatCount
 import com.example.ui.components.formatTimestamp
 import com.example.ui.i18n.LocalVaultStrings
+import com.example.ui.theme.HeroGradientEndDark
+import com.example.ui.theme.HeroGradientStartDark
 import com.example.ui.theme.JetBrainsMonoFontFamily
 
 @Composable
@@ -72,7 +87,11 @@ fun WelcomeScreen(
     onToggleLanguage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val strings = LocalVaultStrings.current
+    val cs = MaterialTheme.colorScheme
+    var pendingAction by remember { mutableStateOf<String?>(null) }
+
     val zipPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
@@ -84,8 +103,36 @@ fun WelcomeScreen(
         if (uri != null) onFolderPicked(uri)
     }
 
-    val hasSource = settings.treeUri.isNotBlank() || settings.zipUris.isNotEmpty()
+    fun launchPicker(kind: String) {
+        if (kind == "zip") {
+            zipPicker.launch(
+                arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")
+            )
+        } else {
+            folderPicker.launch(null)
+        }
+    }
 
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        val action = pendingAction
+        pendingAction = null
+        if (action != null) launchPicker(action)
+    }
+
+    fun requestNotificationThenPick(kind: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingAction = kind
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            launchPicker(kind)
+        }
+    }
+
+    val hasSource = settings.treeUri.isNotBlank() || settings.zipUris.isNotEmpty()
     val hasExistingIndex = settings.lastIndexedAt > 0L || loggedFilesCount > 0
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_vault_welcome_1798749095406)
@@ -97,8 +144,9 @@ fun WelcomeScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                        MaterialTheme.colorScheme.background
+                        cs.primaryContainer.copy(alpha = 0.28f),
+                        cs.background,
+                        cs.background
                     )
                 )
             ),
@@ -109,7 +157,7 @@ fun WelcomeScreen(
                 .fillMaxSize()
                 .widthIn(max = 560.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Top bar with offline pill + language toggle
@@ -120,86 +168,134 @@ fun WelcomeScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                    color = cs.surface,
+                    border = BorderStroke(1.dp, cs.outlineVariant)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Lock,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = cs.primary,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = strings.offlineBadge,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = cs.onSurface,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
-                TextButton(
-                    onClick = onToggleLanguage,
-                    modifier = Modifier.testTag("welcome_lang_toggle")
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = cs.surface,
+                    border = BorderStroke(1.dp, cs.outlineVariant)
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Translate,
-                        contentDescription = strings.languageLabel,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (strings.isArabic) "EN" else "عربي")
+                    TextButton(
+                        onClick = onToggleLanguage,
+                        modifier = Modifier.testTag("welcome_lang_toggle")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Translate,
+                            contentDescription = strings.languageLabel,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = if (strings.isArabic) "EN" else "عربي",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
 
             Spacer(Modifier.height(16.dp))
 
-            // Hero illustration
-            AsyncImage(
-                model = R.drawable.img_vault_welcome_1798749095406,
-                contentDescription = strings.welcomeTitle,
-                placeholder = previewPainter,
-                error = previewPainter,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(4f / 3f)
-                    .clip(RoundedCornerShape(26.dp))
-            )
-
-            Spacer(Modifier.height(22.dp))
-
-            Text(
-                text = strings.appName,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontFamily = JetBrainsMonoFontFamily,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = strings.welcomeTitle,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = strings.welcomeSubtitle,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
+            // Atmospheric Hero Card with artwork + overlaid brand scrim
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(4f / 3f)
+                ) {
+                    AsyncImage(
+                        model = R.drawable.img_vault_welcome_1798749095406,
+                        contentDescription = strings.welcomeTitle,
+                        placeholder = previewPainter,
+                        error = previewPainter,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        HeroGradientStartDark.copy(alpha = 0.35f),
+                                        HeroGradientEndDark.copy(alpha = 0.9f)
+                                    )
+                                )
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(20.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = cs.primary.copy(alpha = 0.9f)
+                        ) {
+                            Text(
+                                text = strings.appName,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onPrimary,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = strings.welcomeTitle,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
 
             Spacer(Modifier.height(16.dp))
 
-            // Privacy badge card
+            Text(
+                text = strings.welcomeSubtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            // Privacy lock strip
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(18.dp),
+                color = cs.surface,
+                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.8f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -207,22 +303,30 @@ fun WelcomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.VerifiedUser,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(cs.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.VerifiedUser,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                     Text(
                         text = strings.welcomePrivacyNote,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = cs.onSurfaceVariant
                     )
                 }
             }
 
             if (activeProgress != null) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
                 IndexingProgressCard(
                     progress = activeProgress,
                     onCancel = onCancelIndexing
@@ -230,35 +334,38 @@ fun WelcomeScreen(
             }
 
             if (hasExistingIndex) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    border = BorderStroke(1.dp, cs.outlineVariant)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
                                 Text(
                                     text = strings.indexedFilesLabel,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = cs.onSurfaceVariant
                                 )
                                 Text(
-                                    text = loggedFilesCount.toString(),
+                                    text = formatCount(loggedFilesCount),
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontFamily = JetBrainsMonoFontFamily,
-                                    color = MaterialTheme.colorScheme.primary
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.primary
                                 )
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
                                     text = strings.lastIndexedLabel,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = cs.onSurfaceVariant
                                 )
                                 Text(
                                     text = if (settings.lastIndexedAt > 0L) {
@@ -267,23 +374,24 @@ fun WelcomeScreen(
                                         strings.neverIndexed
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = cs.onSurface
                                 )
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(14.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             FilledTonalButton(
                                 onClick = onContinueHome,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("continue_home_button")
                             ) {
-                                Text(strings.continueToHome)
+                                Text(strings.continueToHome, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.width(6.dp))
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -294,6 +402,7 @@ fun WelcomeScreen(
                             if (hasSource && activeProgress == null) {
                                 OutlinedButton(
                                     onClick = { onReindex(true) },
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .height(48.dp)
                                         .testTag("welcome_reindex_button")
@@ -310,20 +419,17 @@ fun WelcomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(20.dp))
 
-            // Primary CTA: Open ZIP file(s) directly (no manual extraction needed!)
+            // Primary CTA: Open ZIP file(s) directly
             Button(
-                onClick = {
-                    zipPicker.launch(
-                        arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")
-                    )
-                },
+                onClick = { requestNotificationThenPick("zip") },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
                     .testTag("pick_zip_file_button"),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(16.dp),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.FolderZip,
@@ -333,7 +439,8 @@ fun WelcomeScreen(
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = strings.pickZipFile,
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
                 )
             }
 
@@ -341,7 +448,7 @@ fun WelcomeScreen(
             Text(
                 text = strings.zipSupportHint,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = cs.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
 
@@ -349,12 +456,13 @@ fun WelcomeScreen(
 
             // Secondary CTA: Choose already-extracted folder
             OutlinedButton(
-                onClick = { folderPicker.launch(null) },
+                onClick = { requestNotificationThenPick("folder") },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
                     .testTag("pick_export_folder_button"),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, cs.outline)
             ) {
                 Icon(
                     imageVector = Icons.Filled.FolderOpen,

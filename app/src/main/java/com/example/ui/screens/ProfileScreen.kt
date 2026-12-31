@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,21 +40,31 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.db.AccountEntity
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.formatCount
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.openExternalInstagramProfile
 import com.example.ui.i18n.LocalVaultStrings
+import com.example.ui.theme.HeroGradientEndDark
+import com.example.ui.theme.HeroGradientEndLight
+import com.example.ui.theme.HeroGradientStartDark
+import com.example.ui.theme.HeroGradientStartLight
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalIsDarkTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,13 +77,17 @@ fun ProfileScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalVaultStrings.current
+    val cs = MaterialTheme.colorScheme
+    val isDark = LocalIsDarkTheme.current
     val context = LocalContext.current
 
     Scaffold(
         modifier = modifier,
+        containerColor = cs.background,
         topBar = {
             TopAppBar(
-                title = { Text(strings.sectionProfile) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surface),
+                title = { Text(strings.sectionProfile, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("profile_back_button")) {
                         Icon(
@@ -104,45 +119,67 @@ fun ProfileScreen(
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Avatar + handle
-            Box(
-                modifier = Modifier
-                    .size(92.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
+            // Gradient header banner
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(26.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
             ) {
-                Text(
-                    text = account.displayName.ifBlank { account.username }.take(2).uppercase(),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(
+                                colors = if (isDark) listOf(HeroGradientStartDark, HeroGradientEndDark)
+                                else listOf(HeroGradientStartLight, HeroGradientEndLight)
+                            )
+                        )
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        modifier = Modifier.size(86.dp),
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.16f),
+                        border = BorderStroke(2.dp, Color.White.copy(alpha = 0.35f))
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = account.displayName.ifBlank { account.username }.take(2).uppercase(),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = account.displayName.ifBlank { account.username },
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "@${account.username}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                    if (account.bio.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = account.bio,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.82f),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
+
             Spacer(Modifier.height(14.dp))
-            Text(
-                text = account.displayName.ifBlank { account.username },
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "@${account.username}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = JetBrainsMonoFontFamily,
-                color = MaterialTheme.colorScheme.primary
-            )
-            if (account.bio.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = account.bio,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
 
-            Spacer(Modifier.height(18.dp))
-
-            // Followers / Following counters
+            // Followers / Following interactive stat cards
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -153,20 +190,20 @@ fun ProfileScreen(
                         .clip(RoundedCornerShape(18.dp))
                         .clickable { onOpenFollowers("follower") }
                         .testTag("profile_followers_stat"),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = cs.surface,
                     shape = RoundedCornerShape(18.dp),
-                    tonalElevation = 1.dp
+                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.8f))
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = followersCount.toString(),
+                            text = formatCount(followersCount),
                             style = MaterialTheme.typography.headlineSmall,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = cs.primary
                         )
                         Text(strings.followersCount, style = MaterialTheme.typography.labelMedium)
                     }
@@ -177,27 +214,27 @@ fun ProfileScreen(
                         .clip(RoundedCornerShape(18.dp))
                         .clickable { onOpenFollowers("following") }
                         .testTag("profile_following_stat"),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = cs.surface,
                     shape = RoundedCornerShape(18.dp),
-                    tonalElevation = 1.dp
+                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.8f))
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = followingCount.toString(),
+                            text = formatCount(followingCount),
                             style = MaterialTheme.typography.headlineSmall,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.secondary
+                            color = cs.secondary
                         )
                         Text(strings.followingCount, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             Button(
                 onClick = { openExternalInstagramProfile(context, account.username) },
@@ -205,7 +242,7 @@ fun ProfileScreen(
                     .fillMaxWidth()
                     .height(50.dp)
                     .testTag("profile_open_ig_button"),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(16.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
@@ -216,24 +253,25 @@ fun ProfileScreen(
                 Text(strings.openInInstagram)
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
 
             // Details card
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = cs.surface),
+                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.8f))
             ) {
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                     ProfileInfoRow(Icons.Outlined.AlternateEmail, strings.profileUsername, "@${account.username}")
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
                     if (account.email.isNotBlank()) {
                         ProfileInfoRow(Icons.Outlined.Email, strings.profileEmail, account.email)
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
                     }
                     if (account.phone.isNotBlank()) {
                         ProfileInfoRow(Icons.Outlined.Phone, strings.profilePhone, account.phone)
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
                     }
                     if (account.createdAt > 0L) {
                         ProfileInfoRow(
@@ -241,11 +279,11 @@ fun ProfileScreen(
                             strings.profileCreated,
                             formatTimestamp(account.createdAt, strings.isArabic)
                         )
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
                     }
                     if (account.gender.isNotBlank()) {
                         ProfileInfoRow(Icons.Outlined.Info, strings.profileGender, account.gender)
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = cs.outlineVariant.copy(alpha = 0.5f))
                     }
                     ProfileInfoRow(
                         Icons.Outlined.Lock,

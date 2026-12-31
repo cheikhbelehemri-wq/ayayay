@@ -144,11 +144,32 @@ interface MediaDao {
     @Query("SELECT * FROM media ORDER BY monthBucket DESC, takenAt DESC, displayName ASC LIMIT :limit OFFSET :offset")
     suspend fun getPaged(limit: Int, offset: Int): List<MediaEntity>
 
-    @Query("SELECT * FROM media WHERE (:type = 'all' OR type = :type) AND (:source = 'all' OR source = :source) ORDER BY monthBucket DESC, takenAt DESC, displayName ASC LIMIT :limit OFFSET :offset")
-    suspend fun getFilteredPaged(type: String, source: String, limit: Int, offset: Int): List<MediaEntity>
+    @Query("""
+        SELECT * FROM media
+        WHERE (:type = 'all' OR type = :type)
+          AND (:source = 'all' OR source = :source)
+        ORDER BY
+          CASE WHEN :sortOrder = 'oldest' THEN monthBucket END ASC,
+          CASE WHEN :sortOrder = 'oldest' THEN takenAt END ASC,
+          CASE WHEN :sortOrder = 'largest' THEN sizeBytes END DESC,
+          CASE WHEN :sortOrder = 'newest' THEN monthBucket END DESC,
+          CASE WHEN :sortOrder = 'newest' THEN takenAt END DESC,
+          displayName ASC
+        LIMIT :limit OFFSET :offset
+    """)
+    suspend fun getFilteredPaged(
+        type: String,
+        source: String,
+        limit: Int,
+        offset: Int,
+        sortOrder: String = "newest"
+    ): List<MediaEntity>
 
     @Query("SELECT COUNT(*) FROM media WHERE (:type = 'all' OR type = :type) AND (:source = 'all' OR source = :source)")
     fun observeFilteredCount(type: String, source: String): Flow<Int>
+
+    @Query("SELECT id, relativePath FROM media")
+    suspend fun getAllPathIds(): List<MediaPathId>
 
     @Query("SELECT * FROM media WHERE threadId = :threadId")
     fun observeByThread(threadId: String): Flow<List<MediaEntity>>
@@ -168,11 +189,20 @@ interface MediaDao {
     @Query("SELECT type, COUNT(*) as count FROM media GROUP BY type")
     suspend fun getCountsByType(): List<MediaTypeCount>
 
+    @Query("SELECT source, COUNT(*) as count FROM media GROUP BY source")
+    fun observeCountsBySource(): Flow<List<MediaSourceCount>>
+
     @Query("SELECT COUNT(*) FROM media WHERE type = 'audio' AND hasExtension = 0")
     fun observeExtensionlessAudioCount(): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM media WHERE type = 'audio' AND hasExtension = 0")
     suspend fun getExtensionlessAudioCount(): Int
+
+    @Query("SELECT COUNT(*) FROM media WHERE (type = 'photo' OR type = 'sticker') AND hasExtension = 0")
+    fun observeExtensionlessPhotoCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM media WHERE (type = 'photo' OR type = 'sticker') AND hasExtension = 0")
+    suspend fun getExtensionlessPhotoCount(): Int
 
     @Query("SELECT COUNT(*) FROM media")
     fun observeCount(): Flow<Int>
@@ -186,7 +216,7 @@ interface MediaDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(items: List<MediaEntity>)
 
-    @Query("DELETE FROM media WHERE threadId = :threadId")
+    @Query("UPDATE media SET messageId = NULL, threadId = NULL WHERE threadId = :threadId")
     suspend fun unlinkThread(threadId: String)
 
     @Query("DELETE FROM media")
@@ -246,11 +276,14 @@ interface ActivityDao {
 
 @Dao
 interface ParseLogDao {
-    @Query("SELECT * FROM parse_log ORDER BY isHtml DESC, status ASC, sizeBytes DESC")
+    @Query("SELECT * FROM parse_log ORDER BY isHtml DESC, CASE WHEN status = 'error' THEN 0 WHEN status = 'empty' THEN 1 ELSE 2 END, sizeBytes DESC")
     fun observeAll(): Flow<List<ParseLogEntity>>
 
-    @Query("SELECT * FROM parse_log ORDER BY isHtml DESC, status ASC, sizeBytes DESC")
+    @Query("SELECT * FROM parse_log ORDER BY isHtml DESC, CASE WHEN status = 'error' THEN 0 WHEN status = 'empty' THEN 1 ELSE 2 END, sizeBytes DESC")
     suspend fun getAllOnce(): List<ParseLogEntity>
+
+    @Query("SELECT path FROM parse_log WHERE status IN ('ok', 'empty', 'skipped_non_html')")
+    suspend fun getCompletedPaths(): List<String>
 
     @Query("SELECT status FROM parse_log WHERE path = :path LIMIT 1")
     suspend fun getStatus(path: String): String?
@@ -260,6 +293,9 @@ interface ParseLogDao {
 
     @Query("SELECT COUNT(*) FROM parse_log WHERE isHtml = 1 AND status = 'error'")
     fun observeHtmlErrorCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM parse_log WHERE status = 'error'")
+    fun observeTotalErrorCount(): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM parse_log")
     fun observeTotalLoggedCount(): Flow<Int>

@@ -3,6 +3,8 @@ package com.example.ui.components
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -55,6 +58,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.example.parser.ScanProgress
 import com.example.ui.i18n.LocalVaultStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import java.text.DateFormatSymbols
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,15 +67,29 @@ import kotlinx.coroutines.delay
 
 fun formatTimestamp(epochMillis: Long, isArabic: Boolean, includeTime: Boolean = true): String {
     if (epochMillis <= 0L) return ""
-    val locale = if (isArabic) Locale("ar") else Locale.US
+    val locale = if (isArabic) Locale.forLanguageTag("ar") else Locale.US
     val pattern = if (includeTime) "d MMM yyyy • h:mm a" else "d MMM yyyy"
     return SimpleDateFormat(pattern, locale).format(Date(epochMillis))
 }
 
 fun formatTimeOnly(epochMillis: Long, isArabic: Boolean): String {
     if (epochMillis <= 0L) return ""
-    val locale = if (isArabic) Locale("ar") else Locale.US
+    val locale = if (isArabic) Locale.forLanguageTag("ar") else Locale.US
     return SimpleDateFormat("h:mm a", locale).format(Date(epochMillis))
+}
+
+fun formatMonthBucket(bucket: String, isArabic: Boolean): String {
+    if (bucket.length != 6) return bucket.ifBlank { if (isArabic) "أخرى" else "Other" }
+    val year = bucket.substring(0, 4)
+    val monthIdx = bucket.substring(4, 6).toIntOrNull()?.minus(1) ?: return bucket
+    if (monthIdx !in 0..11) return bucket
+    val locale = if (isArabic) Locale.forLanguageTag("ar") else Locale.US
+    val monthName = DateFormatSymbols(locale).months.getOrNull(monthIdx).orEmpty()
+    return if (monthName.isNotBlank()) "$monthName $year" else "$year-$monthIdx"
+}
+
+fun formatCount(value: Int): String {
+    return NumberFormat.getIntegerInstance(Locale.US).format(value)
 }
 
 fun formatDurationMs(ms: Long): String {
@@ -121,6 +140,9 @@ fun IndexingProgressCard(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalVaultStrings.current
+    val cs = MaterialTheme.colorScheme
+    val isError = progress.phase == "error"
+
     val phaseLabel = when (progress.phase) {
         "scanning" -> strings.phaseScanning
         "zip_reading" -> strings.phaseZipReading
@@ -129,20 +151,27 @@ fun IndexingProgressCard(
         "messages" -> strings.phaseMessages
         "done" -> strings.phaseDone
         "cancelled" -> strings.phaseCancelled
+        "error" -> strings.phaseError
         else -> strings.indexingInProgress
     }
-    val fraction = when {
+    val rawFraction = when {
         progress.phase == "zip_reading" && progress.bytesTotal > 0L ->
             (progress.bytesRead.toFloat() / progress.bytesTotal.toFloat()).coerceIn(0f, 1f)
         progress.htmlTotal > 0 && (progress.phase == "html" || progress.phase == "messages") ->
             (progress.htmlProcessed.toFloat() / progress.htmlTotal.toFloat()).coerceIn(0f, 1f)
         else -> null
     }
+    val animatedFraction by animateFloatAsState(targetValue = rawFraction ?: 0f, label = "indexProgress")
+    val percentText = rawFraction?.let { "${(it * 100).toInt()}%" }
+
+    val containerColor = if (isError) cs.errorContainer else cs.primaryContainer
+    val contentColor = if (isError) cs.onErrorContainer else cs.onPrimaryContainer
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(1.dp, contentColor.copy(alpha = 0.14f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -150,84 +179,149 @@ fun IndexingProgressCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = phaseLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    if (progress.currentFile.isNotBlank()) {
-                        Text(
-                            text = progress.currentFile,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (isError) {
+                        Icon(
+                            imageVector = Icons.Filled.ErrorOutline,
+                            contentDescription = strings.phaseError,
+                            tint = contentColor,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = phaseLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = contentColor
+                            )
+                            if (percentText != null && !isError) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = contentColor.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = percentText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = contentColor,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (progress.currentFile.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = progress.currentFile,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = contentColor.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
-                TextButton(
-                    onClick = onCancel,
-                    modifier = Modifier.testTag("cancel_indexing_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = strings.cancelButton,
-                        modifier = Modifier.size(18.dp)
+                if (!isError) {
+                    TextButton(
+                        onClick = onCancel,
+                        modifier = Modifier.testTag("cancel_indexing_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = strings.cancelButton,
+                            tint = contentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.cancelButton, color = contentColor)
+                    }
+                }
+            }
+
+            if (!isError) {
+                Spacer(Modifier.height(12.dp))
+                if (rawFraction != null) {
+                    LinearProgressIndicator(
+                        progress = { animatedFraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = cs.primary,
+                        trackColor = contentColor.copy(alpha = 0.16f),
+                        strokeCap = StrokeCap.Round
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text(strings.cancelButton)
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = cs.primary,
+                        trackColor = contentColor.copy(alpha = 0.16f),
+                        strokeCap = StrokeCap.Round
+                    )
                 }
             }
 
             Spacer(Modifier.height(10.dp))
-            if (fraction != null) {
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    strokeCap = StrokeCap.Round
-                )
-            } else {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    strokeCap = StrokeCap.Round
-                )
-            }
-            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 val leftText = if (progress.phase == "zip_reading" && progress.bytesTotal > 0L) {
                     "${formatFileSize(progress.bytesRead)} / ${formatFileSize(progress.bytesTotal)}"
                 } else {
-                    "${progress.totalDiscovered} ${strings.totalDiscoveredLabel}"
+                    "${formatCount(progress.totalDiscovered)} ${strings.totalDiscoveredLabel}"
                 }
-                Text(
-                    text = leftText,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                ProgressPill(text = leftText, color = contentColor)
+                if (progress.mediaCount > 0) {
+                    ProgressPill(
+                        text = "${formatCount(progress.mediaCount)} ${strings.mediaCountLabel}",
+                        color = contentColor
+                    )
+                }
                 if (progress.htmlTotal > 0) {
-                    Text(
-                        text = "HTML: ${progress.htmlProcessed}/${progress.htmlTotal}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    ProgressPill(
+                        text = "HTML ${progress.htmlProcessed}/${progress.htmlTotal}",
+                        color = contentColor
+                    )
+                }
+                if (progress.errorCount > 0) {
+                    ProgressPill(
+                        text = "${progress.errorCount} ${strings.errorsCountLabel}",
+                        color = cs.error
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ProgressPill(
+    text: String,
+    color: androidx.compose.ui.graphics.Color
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        fontFamily = JetBrainsMonoFontFamily,
+        color = color.copy(alpha = 0.9f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable
@@ -244,24 +338,26 @@ fun EmptyStateView(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(68.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
+        Surface(
+            modifier = Modifier.size(72.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp)
-            )
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center
         )
@@ -328,12 +424,17 @@ fun InlineAudioPlayer(
     val containerColor = if (isMine) {
         MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
     } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
     }
     val contentColor = if (isMine) {
         MaterialTheme.colorScheme.onPrimary
     } else {
         MaterialTheme.colorScheme.onSurface
+    }
+    val accentColor = if (isMine) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.primary
     }
 
     Surface(
@@ -359,11 +460,20 @@ fun InlineAudioPlayer(
                 },
                 modifier = Modifier.testTag("audio_play_toggle")
             ) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = contentColor
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = accentColor.copy(alpha = if (isMine) 0.22f else 0.16f),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = accentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -373,7 +483,7 @@ fun InlineAudioPlayer(
                     Icon(
                         imageVector = Icons.Outlined.GraphicEq,
                         contentDescription = null,
-                        tint = contentColor,
+                        tint = accentColor,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
@@ -385,7 +495,7 @@ fun InlineAudioPlayer(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(5.dp))
                 val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
                 LinearProgressIndicator(
                     progress = { progress },
@@ -393,10 +503,11 @@ fun InlineAudioPlayer(
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(2.dp)),
-                    color = contentColor,
-                    trackColor = contentColor.copy(alpha = 0.25f)
+                    color = accentColor,
+                    trackColor = contentColor.copy(alpha = 0.18f),
+                    strokeCap = StrokeCap.Round
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -405,13 +516,13 @@ fun InlineAudioPlayer(
                         text = if (durationMs > 0L) "${formatDurationMs(positionMs)} / ${formatDurationMs(durationMs)}" else strings.audioAttachment,
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = JetBrainsMonoFontFamily,
-                        color = contentColor.copy(alpha = 0.8f)
+                        color = contentColor.copy(alpha = 0.78f)
                     )
                     if (isExtensionless) {
                         Text(
                             text = strings.extensionlessAudioBadge,
                             style = MaterialTheme.typography.labelSmall,
-                            color = contentColor.copy(alpha = 0.8f)
+                            color = accentColor.copy(alpha = 0.9f)
                         )
                     }
                 }

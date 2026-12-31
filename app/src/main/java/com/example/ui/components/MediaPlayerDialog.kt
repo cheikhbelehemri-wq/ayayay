@@ -65,13 +65,12 @@ fun MediaViewerDialog(
     val strings = LocalVaultStrings.current
     val scope = rememberCoroutineScope()
 
-    val suggestedName = if (media.hasExtension) {
-        media.displayName
-    } else if (media.type == "audio") {
-        "${media.displayName}.ogg"
-    } else {
-        media.displayName
-    }
+    val suggestedName = com.example.parser.MediaClassifier.suggestedExportName(
+        displayName = media.displayName,
+        hasExtension = media.hasExtension,
+        mimeType = media.mimeType,
+        type = media.type
+    )
 
     val saveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(media.mimeType.ifBlank { "*/*" })

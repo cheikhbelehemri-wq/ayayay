@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "InstaVault"
+rootProject.name = "InstInfo"
 
 include(":app")

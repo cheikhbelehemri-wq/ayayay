@@ -52,26 +52,53 @@ class ZipExportScanner(
             clearVaultData()
         }
 
+        val freeBytes = runCatching {
+            android.os.StatFs(context.filesDir.absolutePath).availableBytes
+        }.getOrDefault(Long.MAX_VALUE)
+        val totalZipBytes = zipUris.sumOf { queryFileSize(it) }
+        if (totalZipBytes > 0L && freeBytes < (totalZipBytes * 0.4).toLong().coerceAtLeast(150L * 1024L * 1024L)) {
+            val errResult = ScanProgress(
+                phase = "error",
+                currentFile = "Low storage space",
+                totalDiscovered = 0,
+                htmlTotal = 0,
+                htmlProcessed = 0,
+                mediaCount = 0,
+                errorCount = 1,
+                bytesRead = 0L,
+                bytesTotal = totalZipBytes
+            )
+            onProgress(errResult)
+            return errResult
+        }
+
         mediaRootDir.mkdirs()
         tempMsgDir.deleteRecursively()
         tempMsgDir.mkdirs()
+
+        val completedPaths = if (!fullReindex) {
+            db.parseLogDao().getCompletedPaths().toHashSet()
+        } else {
+            emptySet()
+        }
 
         var totalDiscovered = 0
         var htmlTotal = 0
         var htmlProcessed = 0
         var mediaCount = 0
         var errorCount = 0
-        val totalZipBytes = zipUris.sumOf { queryFileSize(it) }
         var processedZipBytes = 0L
 
-        val threadFileRegex = Regex(
-            """your_instagram_activity/messages/(inbox|broadcast|message_requests)/([^/]+)/(message|replies)_(\d+)\.html$""",
-            RegexOption.IGNORE_CASE
-        )
-
         val threadEntries = LinkedHashMap<String, MutableList<TempMessageFile>>()
-        val mediaBatch = ArrayList<MediaEntity>(150)
-        val nonHtmlLogs = ArrayList<ParseLogEntity>(150)
+        val mediaBatch = ArrayList<MediaEntity>(200)
+        val logBatch = ArrayList<ParseLogEntity>(200)
+
+        suspend fun flushLogsIfNeeded(force: Boolean = false) {
+            if (logBatch.size >= 200 || (force && logBatch.isNotEmpty())) {
+                db.parseLogDao().upsertAll(logBatch)
+                logBatch.clear()
+            }
+        }
 
         onProgress(
             ScanProgress(
@@ -90,7 +117,21 @@ class ZipExportScanner(
         try {
             for (zipUri in zipUris) {
                 if (isCancelled()) break
-                val rawStream = context.contentResolver.openInputStream(zipUri) ?: continue
+                val rawStream = context.contentResolver.openInputStream(zipUri) ?: run {
+                    errorCount++
+                    logBatch.add(
+                        ParseLogEntity(
+                            path = zipUri.toString(),
+                            category = "zip_archive",
+                            isHtml = false,
+                            sizeBytes = 0L,
+                            itemCount = 0,
+                            status = "error",
+                            errorMessage = "Could not open ZIP input stream"
+                        )
+                    )
+                    continue
+                }
                 val countingStream = CountingInputStream(BufferedInputStream(rawStream, 64 * 1024))
                 val baseOffset = processedZipBytes
 
@@ -107,18 +148,40 @@ class ZipExportScanner(
                             zip.nextEntry
                         } catch (e: Exception) {
                             errorCount++
+                            logBatch.add(
+                                ParseLogEntity(
+                                    path = "zip_entry_error_$errorCount",
+                                    category = "zip_archive",
+                                    isHtml = false,
+                                    sizeBytes = 0L,
+                                    itemCount = 0,
+                                    status = "error",
+                                    errorMessage = (e.message ?: e.javaClass.simpleName).take(300)
+                                )
+                            )
                             break
                         } ?: break
 
                         if (entry.isDirectory) {
-                            zip.closeEntry()
+                            runCatching { zip.closeEntry() }
                             continue
                         }
 
                         val sanitized = sanitizeEntryPath(entry.name)
                         if (sanitized == null) {
-                            // Reject unsafe path traversal entry
-                            zip.closeEntry()
+                            errorCount++
+                            logBatch.add(
+                                ParseLogEntity(
+                                    path = entry.name.take(240),
+                                    category = "zip_unsafe_path",
+                                    isHtml = false,
+                                    sizeBytes = entry.size.coerceAtLeast(0L),
+                                    itemCount = 0,
+                                    status = "error",
+                                    errorMessage = "Rejected unsafe path traversal entry"
+                                )
+                            )
+                            runCatching { zip.closeEntry() }
                             continue
                         }
 
@@ -132,16 +195,27 @@ class ZipExportScanner(
                         totalDiscovered++
                         if (isHtml) htmlTotal++
 
+                        // True resume support: skip already-processed non-thread entries cleanly
+                        if (!fullReindex && relPath in completedPaths) {
+                            if (isHtml) htmlProcessed++
+                            runCatching { zip.closeEntry() }
+                            continue
+                        }
+
                         val nonClosing = NonClosingInputStream(zip)
 
                         if (isHtml) {
-                            val match = threadFileRegex.find(relPath)
-                            if (match != null) {
-                                // Save compact thread HTML temporarily for chronological grouping & media linking after extraction
-                                val category = match.groupValues[1].lowercase(Locale.ROOT)
-                                val folderId = match.groupValues[2]
-                                val fileOrder = match.groupValues[4].toIntOrNull()
-                                    ?: MessagesParser.extractFileOrder(fileName)
+                            val stdMatch = MediaClassifier.THREAD_FILE_REGEX.find(relPath)
+                            val aiMatch = if (stdMatch == null) MediaClassifier.AI_CONVERSATION_REGEX.find(relPath) else null
+
+                            if (stdMatch != null || aiMatch != null) {
+                                val category = if (stdMatch != null) stdMatch.groupValues[1].lowercase(Locale.ROOT) else "ai_conversations"
+                                val folderId = if (stdMatch != null) stdMatch.groupValues[2] else aiMatch!!.groupValues[1]
+                                val fileOrder = if (stdMatch != null) {
+                                    stdMatch.groupValues[4].toIntOrNull() ?: MessagesParser.extractFileOrder(fileName)
+                                } else {
+                                    1
+                                }
                                 val threadKey = "$category/$folderId"
                                 val tempFile = safeChildFile(tempMsgDir, relPath)
                                 if (tempFile != null) {
@@ -152,7 +226,7 @@ class ZipExportScanner(
                                         }
                                     } catch (e: Exception) {
                                         errorCount++
-                                        db.parseLogDao().upsert(
+                                        logBatch.add(
                                             ParseLogEntity(
                                                 path = relPath,
                                                 category = "messages_$category",
@@ -180,7 +254,6 @@ class ZipExportScanner(
                                     }
                                 }
                             } else {
-                                // Parse non-thread HTML directly from stream (O(1) RAM even on 15MB saved_posts.html!)
                                 val start = System.currentTimeMillis()
                                 var extractedCount = 0
                                 var status = "ok"
@@ -202,8 +275,7 @@ class ZipExportScanner(
                                         }
                                         ProfileParser.isProfileFile(relPath) -> {
                                             category = "profile"
-                                            // Buffer small profile HTML (<512KB) to run both ProfileParser and ActivityParser cleanly
-                                            val bytes = nonClosing.readBytesCapped(512 * 1024)
+                                            val bytes = nonClosing.readBytesCapped(2 * 1024 * 1024)
                                             val existing = db.accountDao().getSelfAccount()
                                             val updated = ProfileParser.parseIntoAccount(
                                                 bytes.inputStream(),
@@ -228,8 +300,7 @@ class ZipExportScanner(
                                             db.activityDao().deleteBySourceFile(relPath)
                                             db.genericRowDao().deleteBySourceFile(relPath)
 
-                                            // Keep at most 512KB in memory for GenericHtmlParser fallback if no _a6-g blocks exist
-                                            val teeStream = TeeCappedInputStream(nonClosing, 512 * 1024)
+                                            val teeStream = TeeCappedInputStream(nonClosing, 2 * 1024 * 1024)
                                             var parsedCount = ActivityParser.parseStream(
                                                 inputStream = teeStream,
                                                 relativePath = relPath,
@@ -259,7 +330,7 @@ class ZipExportScanner(
                                 }
 
                                 htmlProcessed++
-                                db.parseLogDao().upsert(
+                                logBatch.add(
                                     ParseLogEntity(
                                         path = relPath,
                                         category = category,
@@ -273,9 +344,9 @@ class ZipExportScanner(
                                 )
                             }
                         } else {
-                            // Media or non-HTML asset
-                            val mediaMeta = classifyMediaMeta(relPath, fileName, entryModified)
-                            if (mediaMeta != null) {
+                            // Extract candidate media files (including 104 extensionless photos & 40 extensionless audio!)
+                            val preMeta = MediaClassifier.classify(relPath, fileName, entryModified, sizeBytes = declaredSize)
+                            if (preMeta != null) {
                                 val outFile = safeChildFile(mediaRootDir, relPath)
                                 if (outFile != null) {
                                     outFile.parentFile?.mkdirs()
@@ -285,10 +356,10 @@ class ZipExportScanner(
                                         }
                                     } catch (e: Exception) {
                                         errorCount++
-                                        nonHtmlLogs.add(
+                                        logBatch.add(
                                             ParseLogEntity(
                                                 path = relPath,
-                                                category = "media_${mediaMeta.source}_${mediaMeta.type}",
+                                                category = "media_${preMeta.source}_${preMeta.type}",
                                                 isHtml = false,
                                                 sizeBytes = declaredSize,
                                                 itemCount = 0,
@@ -299,25 +370,37 @@ class ZipExportScanner(
                                         -1L
                                     }
                                     if (copiedBytes >= 0L) {
+                                        // Detect true format from magic bytes for extensionless OR webp/sticker precision
+                                        val detected = if (!preMeta.hasExtension || preMeta.type == "photo" || preMeta.type == "sticker") {
+                                            MediaClassifier.detectFormatFromFile(outFile)
+                                        } else null
+                                        val finalMeta = MediaClassifier.classify(
+                                            relPath = relPath,
+                                            fileName = fileName,
+                                            modified = entryModified,
+                                            detectedFormat = detected,
+                                            sizeBytes = copiedBytes
+                                        ) ?: preMeta
+
                                         mediaBatch.add(
                                             MediaEntity(
                                                 uri = Uri.fromFile(outFile).toString(),
                                                 relativePath = relPath,
                                                 displayName = fileName,
-                                                mimeType = mediaMeta.mimeType,
-                                                type = mediaMeta.type,
-                                                source = mediaMeta.source,
-                                                monthBucket = mediaMeta.monthBucket,
+                                                mimeType = finalMeta.mimeType,
+                                                type = finalMeta.type,
+                                                source = finalMeta.source,
+                                                monthBucket = finalMeta.monthBucket,
                                                 takenAt = entryModified,
                                                 sizeBytes = copiedBytes,
-                                                hasExtension = mediaMeta.hasExtension
+                                                hasExtension = finalMeta.hasExtension
                                             )
                                         )
                                         mediaCount++
-                                        nonHtmlLogs.add(
+                                        logBatch.add(
                                             ParseLogEntity(
                                                 path = relPath,
-                                                category = "media_${mediaMeta.source}_${mediaMeta.type}",
+                                                category = "media_${finalMeta.source}_${finalMeta.type}",
                                                 isHtml = false,
                                                 sizeBytes = copiedBytes,
                                                 itemCount = 1,
@@ -325,33 +408,49 @@ class ZipExportScanner(
                                             )
                                         )
                                     }
+                                } else {
+                                    errorCount++
+                                    logBatch.add(
+                                        ParseLogEntity(
+                                            path = relPath,
+                                            category = "media_unsafe",
+                                            isHtml = false,
+                                            sizeBytes = declaredSize,
+                                            itemCount = 0,
+                                            status = "error",
+                                            errorMessage = "Could not safely resolve destination path"
+                                        )
+                                    )
                                 }
                             } else {
-                                nonHtmlLogs.add(
+                                val isEmptyMarker = fileName.equals("no-data.txt", true) || declaredSize == 0L
+                                val isAppAsset = MediaClassifier.isTemplateAsset(relPath.lowercase(Locale.ROOT))
+                                logBatch.add(
                                     ParseLogEntity(
                                         path = relPath,
-                                        category = if (fileName.equals("no-data.txt", true)) "empty_marker" else "asset",
+                                        category = when {
+                                            isEmptyMarker -> "empty_marker"
+                                            isAppAsset -> "app_asset"
+                                            else -> "asset"
+                                        },
                                         isHtml = false,
                                         sizeBytes = declaredSize,
                                         itemCount = 0,
-                                        status = if (declaredSize == 0L || fileName.equals("no-data.txt", true)) "empty" else "skipped_non_html"
+                                        status = if (isEmptyMarker) "empty" else "skipped_non_html"
                                     )
                                 )
                             }
 
-                            if (mediaBatch.size >= 150) {
+                            if (mediaBatch.size >= 200) {
                                 db.mediaDao().insertAll(mediaBatch)
                                 mediaBatch.clear()
                             }
-                            if (nonHtmlLogs.size >= 150) {
-                                db.parseLogDao().upsertAll(nonHtmlLogs)
-                                nonHtmlLogs.clear()
-                            }
                         }
 
-                        zip.closeEntry()
+                        flushLogsIfNeeded()
+                        runCatching { zip.closeEntry() }
 
-                        if (totalDiscovered % 25 == 0 || isHtml) {
+                        if (totalDiscovered % 30 == 0 || isHtml) {
                             onProgress(
                                 ScanProgress(
                                     phase = "zip_reading",
@@ -371,10 +470,16 @@ class ZipExportScanner(
                 processedZipBytes += countingStream.bytesRead
             }
 
-            if (mediaBatch.isNotEmpty()) db.mediaDao().insertAll(mediaBatch)
-            if (nonHtmlLogs.isNotEmpty()) db.parseLogDao().upsertAll(nonHtmlLogs)
+            if (mediaBatch.isNotEmpty()) {
+                db.mediaDao().insertAll(mediaBatch)
+                mediaBatch.clear()
+            }
+            flushLogsIfNeeded(force = true)
 
-            // Phase 2: Parse all buffered message threads in exact chronological order and link extracted media
+            // Build O(1) in-memory media path lookup ONCE before parsing messages (huge speedup + zero collisions!)
+            val mediaResolver = MediaLinkResolver(db.mediaDao().getAllPathIds())
+
+            // Phase 2: Parse all buffered message threads (including ai_conversations) chronologically
             for ((threadId, fileList) in threadEntries) {
                 if (isCancelled()) break
                 val firstMeta = fileList.first()
@@ -416,7 +521,7 @@ class ZipExportScanner(
 
                         val msgList = parsedFile.messagesOldestFirst
                         count = msgList.size
-                        for (chunk in msgList.chunked(200)) {
+                        for (chunk in msgList.chunked(250)) {
                             val ids = db.messageDao().insertAll(chunk.map { it.entity })
                             val reactionBatch = mutableListOf<ReactionEntity>()
                             chunk.forEachIndexed { idx, parsed ->
@@ -433,12 +538,8 @@ class ZipExportScanner(
                                 }
                                 parsed.reactions.forEach { reactionBatch.add(it.copy(messageId = msgId)) }
                                 parsed.mediaRefs.forEach { ref ->
-                                    val cleanSuffix = ref.replace('\\', '/')
-                                        .substringAfter("your_instagram_activity/")
-                                        .trimStart('/')
-                                    val linked = db.mediaDao().linkByPathSuffix(cleanSuffix, msgId, threadId)
-                                    if (linked == 0) {
-                                        db.mediaDao().linkByPathSuffix(ref.substringAfterLast('/'), msgId, threadId)
+                                    mediaResolver.resolve(ref, firstMeta.folderPath)?.let { mediaId ->
+                                        db.mediaDao().linkToMessage(mediaId, msgId, threadId)
                                     }
                                 }
                             }
@@ -453,7 +554,7 @@ class ZipExportScanner(
                     }
 
                     htmlProcessed++
-                    db.parseLogDao().upsert(
+                    logBatch.add(
                         ParseLogEntity(
                             path = mf.relativePath,
                             category = "messages_${firstMeta.category}",
@@ -465,6 +566,7 @@ class ZipExportScanner(
                             durationMs = System.currentTimeMillis() - start
                         )
                     )
+                    flushLogsIfNeeded()
                     onProgress(
                         ScanProgress(
                             phase = "messages",
@@ -497,8 +599,8 @@ class ZipExportScanner(
                     )
                 }
             }
+            flushLogsIfNeeded(force = true)
         } finally {
-            // Always clean up temporary message HTML directory
             tempMsgDir.deleteRecursively()
         }
 
@@ -557,54 +659,6 @@ class ZipExportScanner(
         val sizeBytes: Long
     )
 
-    private data class MediaMeta(
-        val type: String,
-        val source: String,
-        val mimeType: String,
-        val monthBucket: String,
-        val hasExtension: Boolean
-    )
-
-    private fun classifyMediaMeta(relPath: String, fileName: String, modified: Long): MediaMeta? {
-        val lowerPath = relPath.lowercase(Locale.ROOT)
-        val ext = TextEncodingUtils.fileExtension(fileName)
-        val isExtlessAudio = TextEncodingUtils.isAudioFileWithoutExtension(lowerPath, fileName)
-
-        val isPhoto = ext in setOf("jpg", "jpeg", "png", "gif", "heic") || (ext == "webp" && !lowerPath.contains("sticker"))
-        val isSticker = lowerPath.contains("sticker") && ext in setOf("webp", "png", "gif")
-        val isVideo = ext in setOf("mp4", "mov", "webm", "mkv", "3gp", "avi") && !lowerPath.contains("/audio/")
-        val isAudio = isExtlessAudio || ext in setOf("ogg", "opus", "mp3", "m4a", "aac", "wav") || (lowerPath.contains("/audio/") && ext == "mp4")
-
-        if (!isPhoto && !isSticker && !isVideo && !isAudio) return null
-
-        val type = when {
-            isSticker -> "sticker"
-            isAudio -> "audio"
-            isVideo -> "video"
-            else -> "photo"
-        }
-        val source = when {
-            lowerPath.contains("media/stories/") -> "story"
-            lowerPath.contains("media/posts/") -> "post"
-            lowerPath.contains("media/reposts/") -> "repost"
-            lowerPath.contains("/messages/") -> "message"
-            else -> "other"
-        }
-        val monthBucket = Regex("(?:stories|posts|reposts)/(\\d{6})/").find(lowerPath)?.groupValues?.getOrNull(1)
-            ?: if (modified > 0L) SimpleDateFormat("yyyyMM", Locale.US).format(Date(modified)) else ""
-
-        val mime = when {
-            type == "audio" && (ext == "ogg" || isExtlessAudio) -> "audio/ogg"
-            type == "audio" && ext == "mp4" -> "audio/mp4"
-            type == "audio" -> "audio/*"
-            type == "video" -> "video/mp4"
-            ext == "webp" -> "image/webp"
-            ext == "png" -> "image/png"
-            else -> "image/jpeg"
-        }
-        return MediaMeta(type, source, mime, monthBucket, ext.isNotEmpty())
-    }
-
     private fun InputStream.readBytesCapped(maxBytes: Int): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val buf = ByteArray(16 * 1024)
@@ -641,12 +695,11 @@ class ZipExportScanner(
                         capture.write(b, off, count)
                     } else {
                         overflowed = true
-                        capture.reset()
                     }
                 }
             }
 
-        fun capturedBytes(): ByteArray = if (overflowed) ByteArray(0) else capture.toByteArray()
+        fun capturedBytes(): ByteArray = capture.toByteArray()
     }
 
     private class CountingInputStream(input: InputStream) : FilterInputStream(input) {

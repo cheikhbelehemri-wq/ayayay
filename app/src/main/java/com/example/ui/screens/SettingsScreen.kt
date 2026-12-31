@@ -4,6 +4,8 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,19 +28,27 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,18 +58,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.prefs.VaultSettings
+import com.example.ui.components.formatCount
 import com.example.ui.i18n.LocalVaultStrings
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: VaultSettings,
     knownSenders: List<String>,
+    isIndexing: Boolean,
+    onOpenHomeProgress: () -> Unit,
     onLoadKnownSenders: () -> Unit,
     onLanguageChange: (String) -> Unit,
     onThemeChange: (String) -> Unit,
@@ -72,6 +87,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalVaultStrings.current
+    val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -106,26 +122,54 @@ fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text(
-            text = strings.settingsTitle,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
-
-        // Language
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    Scaffold(
+        modifier = modifier,
+        containerColor = cs.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surface),
+                title = { Text(strings.settingsTitle, fontWeight = FontWeight.Bold) }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            // Active indexing banner shortcut
+            if (isIndexing) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onOpenHomeProgress)
+                        .testTag("settings_active_indexing_banner"),
+                    color = cs.primaryContainer,
+                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Filled.Sync, contentDescription = null, tint = cs.primary)
+                        Text(
+                            text = strings.activeIndexingShortcut,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+
+            // Language
+            SettingsCard {
                 Text(strings.languageLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -133,63 +177,57 @@ fun SettingsScreen(
                         selected = settings.language != "en",
                         onClick = { onLanguageChange("ar") },
                         label = { Text(strings.arabicLabel) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = cs.primaryContainer,
+                            selectedLabelColor = cs.onPrimaryContainer
+                        ),
                         modifier = Modifier.testTag("settings_lang_ar")
                     )
                     FilterChip(
                         selected = settings.language == "en",
                         onClick = { onLanguageChange("en") },
                         label = { Text(strings.englishLabel) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = cs.primaryContainer,
+                            selectedLabelColor = cs.onPrimaryContainer
+                        ),
                         modifier = Modifier.testTag("settings_lang_en")
                     )
                 }
             }
-        }
 
-        // Theme
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            // Theme
+            SettingsCard {
                 Text(strings.themeLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = settings.themeMode == "system",
-                        onClick = { onThemeChange("system") },
-                        label = { Text(strings.themeSystem) },
-                        modifier = Modifier.testTag("settings_theme_system")
-                    )
-                    FilterChip(
-                        selected = settings.themeMode == "light",
-                        onClick = { onThemeChange("light") },
-                        label = { Text(strings.themeLight) },
-                        modifier = Modifier.testTag("settings_theme_light")
-                    )
-                    FilterChip(
-                        selected = settings.themeMode == "dark",
-                        onClick = { onThemeChange("dark") },
-                        label = { Text(strings.themeDark) },
-                        modifier = Modifier.testTag("settings_theme_dark")
-                    )
+                    listOf(
+                        "system" to strings.themeSystem,
+                        "light" to strings.themeLight,
+                        "dark" to strings.themeDark
+                    ).forEach { (key, label) ->
+                        FilterChip(
+                            selected = settings.themeMode == key,
+                            onClick = { onThemeChange(key) },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = cs.primaryContainer,
+                                selectedLabelColor = cs.onPrimaryContainer
+                            ),
+                            modifier = Modifier.testTag("settings_theme_$key")
+                        )
+                    }
                 }
             }
-        }
 
-        // "My Names" in Messages
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            // "My Names" in Messages
+            SettingsCard {
                 Text(strings.myNamesTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = strings.myNamesDesc,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = cs.onSurfaceVariant
                 )
                 Spacer(Modifier.height(10.dp))
 
@@ -203,7 +241,11 @@ fun SettingsScreen(
                         onValueChange = { newName = it },
                         placeholder = { Text(strings.addNameHint) },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedBorderColor = cs.outlineVariant,
+                            focusedBorderColor = cs.primary
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("settings_my_name_input")
@@ -219,7 +261,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .height(52.dp)
                             .testTag("settings_add_name_button"),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = strings.addButton)
                     }
@@ -271,6 +313,7 @@ fun SettingsScreen(
                             Toast.makeText(context, strings.namesAppliedToast, Toast.LENGTH_SHORT).show()
                         }
                     },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -279,25 +322,36 @@ fun SettingsScreen(
                     Text(strings.reapplyNames)
                 }
             }
-        }
 
-        // Export folder & indexing actions
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(strings.exportFolderTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            // Export source & indexing actions
+            SettingsCard(verticalSpacing = 10.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(strings.exportFolderTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    if (hasSource) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = cs.surfaceVariant
+                        ) {
+                            val srcLabel = if (settings.sourceType == "zip") strings.sourceTypeZip else strings.sourceTypeFolder
+                            Text(
+                                text = "$srcLabel • ${formatCount(settings.totalDiscoveredFiles)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
                 Button(
                     onClick = {
                         zipPicker.launch(
                             arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")
                         )
                     },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -309,6 +363,7 @@ fun SettingsScreen(
                 }
                 OutlinedButton(
                     onClick = { folderPicker.launch(null) },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -325,6 +380,7 @@ fun SettingsScreen(
                     Button(
                         onClick = { onReindex(true) },
                         enabled = hasSource,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -337,6 +393,7 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = { onReindex(false) },
                         enabled = hasSource,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -346,21 +403,13 @@ fun SettingsScreen(
                     }
                 }
             }
-        }
 
-        // Data export & clear
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            // Data export & clear
+            SettingsCard(verticalSpacing = 10.dp) {
                 Text(strings.dataActionsTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 OutlinedButton(
-                    onClick = { exportJsonLauncher.launch("instavault_index.json") },
+                    onClick = { exportJsonLauncher.launch("instinfo_index.json") },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -372,9 +421,10 @@ fun SettingsScreen(
                 }
                 Button(
                     onClick = { showDeleteConfirm = true },
+                    shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        containerColor = cs.errorContainer,
+                        contentColor = cs.onErrorContainer
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -388,12 +438,12 @@ fun SettingsScreen(
                 Text(
                     text = strings.deleteIndexDesc,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = cs.onSurfaceVariant
                 )
             }
-        }
 
-        Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(16.dp))
+        }
     }
 
     if (showDeleteConfirm) {
@@ -409,7 +459,7 @@ fun SettingsScreen(
                     },
                     modifier = Modifier.testTag("confirm_delete_index_button")
                 ) {
-                    Text(strings.deleteConfirmBtn, color = MaterialTheme.colorScheme.error)
+                    Text(strings.deleteConfirmBtn, color = cs.error)
                 }
             },
             dismissButton = {
@@ -417,6 +467,26 @@ fun SettingsScreen(
                     Text(strings.cancelButton)
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    verticalSpacing: androidx.compose.ui.unit.Dp = 0.dp,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = cs.surface),
+        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.8f))
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+            content = content
         )
     }
 }

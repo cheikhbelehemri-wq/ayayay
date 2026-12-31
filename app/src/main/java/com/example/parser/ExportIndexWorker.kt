@@ -1,13 +1,23 @@
 package com.example.parser
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.example.MainActivity
+import com.example.R
 import com.example.data.db.InstaVaultDatabase
 import com.example.data.prefs.VaultPreferences
 import kotlinx.coroutines.Dispatchers
@@ -25,43 +35,138 @@ class ExportIndexWorker(
         val db = InstaVaultDatabase.getInstance(applicationContext)
         val prefs = VaultPreferences(applicationContext)
 
+        ensureNotificationChannel()
+        runCatching {
+            setForeground(createForegroundInfo(ScanProgress("scanning", "", 0, 0, 0, 0, 0)))
+        }
+
         var lastUpdate = 0L
+        var lastNotifUpdate = 0L
         val reportProgress: suspend (ScanProgress) -> Unit = { progress ->
             val now = System.currentTimeMillis()
-            if (now - lastUpdate > 160L || progress.phase == "done" || progress.phase == "cancelled") {
+            val terminal = progress.phase == "done" || progress.phase == "cancelled" || progress.phase == "error"
+            if (now - lastUpdate > 180L || terminal) {
                 lastUpdate = now
                 setProgress(progress.toWorkData())
             }
+            if (now - lastNotifUpdate > 900L || terminal) {
+                lastNotifUpdate = now
+                runCatching { setForeground(createForegroundInfo(progress)) }
+            }
         }
 
-        val finalProgress = if (mode == MODE_ZIP) {
-            val zipUris = inputData.getStringArray(KEY_ZIP_URIS)
-                ?.mapNotNull { it.takeIf(String::isNotBlank)?.let(Uri::parse) }
-                .orEmpty()
-            if (zipUris.isEmpty()) return@withContext Result.failure()
+        val finalProgress = try {
+            if (mode == MODE_ZIP) {
+                val zipUris = inputData.getStringArray(KEY_ZIP_URIS)
+                    ?.mapNotNull { it.takeIf(String::isNotBlank)?.let(Uri::parse) }
+                    .orEmpty()
+                if (zipUris.isEmpty()) return@withContext Result.failure()
 
-            ZipExportScanner(applicationContext, db, prefs).scanZips(
-                zipUris = zipUris,
-                fullReindex = fullReindex,
-                isCancelled = { isStopped },
-                onProgress = reportProgress
-            )
-        } else {
-            val treeUriStr = inputData.getString(KEY_TREE_URI).orEmpty()
-            if (treeUriStr.isBlank()) return@withContext Result.failure()
+                ZipExportScanner(applicationContext, db, prefs).scanZips(
+                    zipUris = zipUris,
+                    fullReindex = fullReindex,
+                    isCancelled = { isStopped },
+                    onProgress = reportProgress
+                )
+            } else {
+                val treeUriStr = inputData.getString(KEY_TREE_URI).orEmpty()
+                if (treeUriStr.isBlank()) return@withContext Result.failure()
 
-            ExportScanner(applicationContext, db, prefs).scanAndIndex(
-                treeUri = Uri.parse(treeUriStr),
-                fullReindex = fullReindex,
-                isCancelled = { isStopped },
-                onProgress = reportProgress
+                ExportScanner(applicationContext, db, prefs).scanAndIndex(
+                    treeUri = Uri.parse(treeUriStr),
+                    fullReindex = fullReindex,
+                    isCancelled = { isStopped },
+                    onProgress = reportProgress
+                )
+            }
+        } catch (e: Exception) {
+            val errProgress = ScanProgress(
+                phase = "error",
+                currentFile = (e.message ?: e.javaClass.simpleName).take(200),
+                totalDiscovered = 0,
+                htmlTotal = 0,
+                htmlProcessed = 0,
+                mediaCount = 0,
+                errorCount = 1
             )
+            runCatching { setProgress(errProgress.toWorkData()) }
+            return@withContext Result.failure(errProgress.toWorkData())
         }
 
-        if (isStopped || finalProgress.phase == "cancelled") {
-            Result.failure(finalProgress.toWorkData())
+        when {
+            isStopped || finalProgress.phase == "cancelled" -> Result.failure(finalProgress.toWorkData())
+            finalProgress.phase == "error" -> Result.failure(finalProgress.toWorkData())
+            else -> Result.success(finalProgress.toWorkData())
+        }
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val existing = nm.getNotificationChannel(CHANNEL_ID)
+            if (existing == null) {
+                val ch = NotificationChannel(
+                    CHANNEL_ID,
+                    "InstInfo Indexing",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Shows progress while indexing your local Instagram export"
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(ch)
+            }
+        }
+    }
+
+    private fun createForegroundInfo(progress: ScanProgress): ForegroundInfo {
+        val openIntent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPending = PendingIntent.getActivity(
+            applicationContext,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val cancelPending = WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
+
+        val percent = when {
+            progress.phase == "zip_reading" && progress.bytesTotal > 0L ->
+                ((progress.bytesRead * 100L) / progress.bytesTotal).toInt().coerceIn(0, 100)
+            progress.htmlTotal > 0 && (progress.phase == "html" || progress.phase == "messages") ->
+                ((progress.htmlProcessed * 100L) / progress.htmlTotal).toInt().coerceIn(0, 100)
+            else -> -1
+        }
+
+        val title = when (progress.phase) {
+            "zip_reading" -> "InstInfo • ZIP"
+            "messages" -> "InstInfo • Chats"
+            "media" -> "InstInfo • Media"
+            else -> "InstInfo"
+        }
+        val text = buildString {
+            if (percent >= 0) append("$percent% • ")
+            append("${progress.totalDiscovered} files")
+            if (progress.htmlTotal > 0) append(" • HTML ${progress.htmlProcessed}/${progress.htmlTotal}")
+            if (progress.mediaCount > 0) append(" • ${progress.mediaCount} media")
+        }
+
+        val notif = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setContentIntent(contentPending)
+            .addAction(0, "Stop", cancelPending)
+            .setProgress(100, percent.coerceAtLeast(0), percent < 0)
+            .build()
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
-            Result.success(finalProgress.toWorkData())
+            ForegroundInfo(NOTIFICATION_ID, notif)
         }
     }
 
@@ -79,6 +184,9 @@ class ExportIndexWorker(
 
     companion object {
         const val UNIQUE_WORK_NAME = "instavault_index_export"
+        private const val CHANNEL_ID = "instavault_indexing"
+        private const val NOTIFICATION_ID = 4071
+
         const val MODE_FOLDER = "folder"
         const val MODE_ZIP = "zip"
         const val KEY_MODE = "mode"

@@ -37,12 +37,15 @@ class VaultRepository(
     val messageCountFlow: Flow<Int> = db.messageDao().observeCount()
     val mediaCountFlow: Flow<Int> = db.mediaDao().observeCount()
     val mediaCountsByTypeFlow: Flow<List<MediaTypeCount>> = db.mediaDao().observeCountsByType()
+    val mediaCountsBySourceFlow: Flow<List<com.example.data.db.MediaSourceCount>> = db.mediaDao().observeCountsBySource()
     val extensionlessAudioCountFlow: Flow<Int> = db.mediaDao().observeExtensionlessAudioCount()
+    val extensionlessPhotoCountFlow: Flow<Int> = db.mediaDao().observeExtensionlessPhotoCount()
     val activityCountFlow: Flow<Int> = db.activityDao().observeCount()
     val activityCountsByCategoryFlow: Flow<List<CategoryCount>> = db.activityDao().observeCountsByCategory()
     val parseLogFlow: Flow<List<ParseLogEntity>> = db.parseLogDao().observeAll()
     val htmlProcessedCountFlow: Flow<Int> = db.parseLogDao().observeHtmlProcessedCount()
     val htmlErrorCountFlow: Flow<Int> = db.parseLogDao().observeHtmlErrorCount()
+    val totalErrorCountFlow: Flow<Int> = db.parseLogDao().observeTotalErrorCount()
     val totalLoggedCountFlow: Flow<Int> = db.parseLogDao().observeTotalLoggedCount()
 
     fun observeThread(threadId: String): Flow<ThreadEntity?> = db.threadDao().observeById(threadId)
@@ -50,8 +53,13 @@ class VaultRepository(
     fun observeThreadMedia(threadId: String): Flow<List<MediaEntity>> = db.mediaDao().observeByThread(threadId)
     fun observeThreadReactions(threadId: String): Flow<List<ReactionEntity>> = db.reactionDao().observeByThread(threadId)
 
-    suspend fun getMediaPaged(type: String, source: String, limit: Int, offset: Int): List<MediaEntity> =
-        db.mediaDao().getFilteredPaged(type, source, limit, offset)
+    suspend fun getMediaPaged(
+        type: String,
+        source: String,
+        limit: Int,
+        offset: Int,
+        sortOrder: String = "newest"
+    ): List<MediaEntity> = db.mediaDao().getFilteredPaged(type, source, limit, offset, sortOrder)
 
     fun observeMediaFilteredCount(type: String, source: String): Flow<Int> =
         db.mediaDao().observeFilteredCount(type, source)
@@ -107,9 +115,10 @@ class VaultRepository(
             val mediaCounts = db.mediaDao().getCountsByType()
             val activityCounts = db.activityDao().getCountsByCategory()
             val extlessAudio = db.mediaDao().getExtensionlessAudioCount()
+            val extlessPhotos = db.mediaDao().getExtensionlessPhotoCount()
 
             val root = JSONObject().apply {
-                put("app", "InstaVault")
+                put("app", "InstInfo")
                 put("generatedAt", System.currentTimeMillis())
                 put("lastIndexedAt", settings.lastIndexedAt)
                 put("isIndexComplete", settings.isIndexComplete)
@@ -125,6 +134,7 @@ class VaultRepository(
                     put("messages", db.messageDao().count())
                     put("mediaTotal", db.mediaDao().count())
                     put("extensionlessAudio", extlessAudio)
+                    put("extensionlessPhotos", extlessPhotos)
                     put("activitiesTotal", db.activityDao().count())
                 })
                 put("followersByKind", JSONObject().apply {
@@ -170,7 +180,7 @@ class VaultRepository(
             val mediaCounts = db.mediaDao().getCountsByType()
 
             val root = JSONObject().apply {
-                put("app", "InstaVault")
+                put("app", "InstInfo")
                 put("exportedAt", System.currentTimeMillis())
                 put("lastIndexedAt", settings.lastIndexedAt)
                 if (self != null) {
