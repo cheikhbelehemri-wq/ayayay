@@ -1,0 +1,6 @@
+{
+  "name": "InstaVault",
+  "description": "أرشيف محلي كامل لقراءة وفهرسة وتصفح تصدير إنستغرام (HTML + الوسائط) دون إنترنت",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

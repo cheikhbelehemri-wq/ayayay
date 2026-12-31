@@ -1,11 +1,39 @@
-<div align="center">
+# InstaVault — أرشيف إنستغرام المحلي (Offline)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+تطبيق أندرويد مبني بـ **Kotlin + Jetpack Compose (Material 3)**، بالعربية أولاً (RTL) مع دعم الإنجليزية (LTR)، يقرأ ملف تصدير إنستغرام بصيغة **HTML + الوسائط** محلياً بالكامل بدون إنترنت وبدون حساب وبدون إعلانات.
 
-  <h1>Built with AI Studio</h2>
+## الميزات الرئيسية
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **فتح ملف ZIP مباشرة (بدون فك ضغط يدوي):** يفتح ملف تصدير إنستغرام `.zip` (أو عدة ملفات مقسمة) بتمرير Streaming واحد: يحلّل صفحات HTML مباشرة من التدفق دون استهلاك مساحة تخزين إضافية، ويستخرج الوسائط (بما فيها الصوتيات بلا امتداد) إلى مساحة التطبيق الخاصة لتشغيل فوري وسلس، مع حماية ضد ثغرة Zip-Slip.
+- **محلي ١٠٠٪ (قراءة فقط):** تمت إزالة صلاحية `INTERNET` من `AndroidManifest.xml` بشكل صريح. التطبيق لا يعدّل ملفات التصدير أبداً.
+- **فهرسة شاملة بآلية Streaming:** يقرأ كل ملفات `.html` تحت مجلد التصدير باكتشاف تلقائي للمجلدات (بدون قائمة ثابتة)، ويحلّل الملفات الضخمة (`saved_posts.html`، `stories_viewed.html`، `post_comments_1.html`…) على دفعات عبر `HtmlBlockStreamer` لمنع استهلاك الذاكرة.
+- **معالجة كاملة للتواريخ العربية:** يحوّل الأرقام الهندية (`٠١٢٣٤٥٦٧٨٩`) ويزيل محارف الاتجاه (`\u200F`, `\u200E`) ويفسر الشهور العربية و`ص`/`م`.
+- **الرسائل والمرفقات الصوتية:**
+  - ترتيب المحادثة من الأقدم للأحدث (عكس ترتيب HTML).
+  - حفظ اسم المرسل كما هو (مثل `✖️` و `Alaa •_ Boudjamaa`).
+  - دعم قائمة **"أسمائي في الرسائل"** في الإعدادات لضبط تمييز رسائلك بدقة.
+  - عرض التفاعلات (`ul._a6-q`) والأسطر النظامية ومشاركات الروابط.
+  - مشغل صوت وفيديو داخلي عبر **Media3 / ExoPlayer** يدعم أيضاً الملفات الصوتية بلا امتداد داخل مجلدات `audio/`.
+- **المتابعون والعلاقات:** فلترة كاملة (يتابعونك، لا تتابعهم، لا يتابعونك، أتابع، مقربون، طلبات معلقة، طلبات حديثة، ألغيت متابعتهم، مقيدون، محظورون) مع أزرار خارجية لفتح الحساب في إنستغرام فقط (بلا أي إرسال أو متابعة آلية).
+- **المكتبة (Gallery):** صور، فيديوهات (بمصغرات Coil VideoFrame)، صوتيات، قصص (مجمعة حسب الشهر مثل `202612`)، منشورات، وملصقات، مع معاينة كاملة وإمكانية حفظ نسخة عبر SAF.
+- **النشاط والبحث العام:** تغطية شاملة لكل أقسام النشاط والإعجابات والتعليقات والقصص والمحفوظات والبحث والروابط والإعلانات وتسجيلات الدخول، مع محلّل عام احتياطي لأي صفحة HTML غير معروفة.
+- **شاشة التشخيص (`diagnostics.json`):** تعرض عدد ملفات HTML المكتشفة مقابل المعالجة، عدد العناصر لكل قسم، جدول كل ملف مع الحجم والحالة، وتصدير تقرير JSON كامل.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## البنية التقنية
 
-</div>
+- `app/src/main/java/com/example/data/db/` — قاعدة بيانات Room (`accounts`, `followers`, `threads`, `messages`, `media`, `reactions`, `activities`, `parse_log`, `generic_rows`).
+- `app/src/main/java/com/example/data/prefs/` — DataStore لإعدادات اللغة والمظهر ورابط SAF وقائمة أسمائي.
+- `app/src/main/java/com/example/parser/` — محلّلات Streaming (`ArabicDateParser`, `TextEncodingUtils`, `HtmlBlockStreamer`, `FollowersParser`, `ProfileParser`, `MessagesParser`, `ActivityParser`, `GenericHtmlParser`, `ExportScanner`, `ExportIndexWorker`).
+- `app/src/main/java/com/example/ui/` — واجهات Compose (Material 3، RTL/LTR، خط `IBM Plex Sans Arabic` و `JetBrains Mono` مدمجين محلياً).
+
+## كيفية البناء والتشغيل
+
+1. بناء نسخه Debug APK:
+   ```bash
+   ./gradlew :app:assembleDebug
+   ```
+2. تشغيل اختبارات المحلّلات المحلية (JVM):
+   ```bash
+   ./gradlew :app:testDebugUnitTest
+   ```
+3. افتح التطبيق ← اضغط **اختر مجلد التصدير** ← حدّد مجلد تصدير إنستغرام من الذاكرة ← ابدأ الفهرسة وتابع التقدم، ثم تحقّق من شاشة **التشخيص** لمراجعة تغطية جميع الملفات.
