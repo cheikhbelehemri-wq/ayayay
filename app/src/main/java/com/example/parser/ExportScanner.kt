@@ -4,8 +4,10 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.room.withTransaction
 import com.example.data.db.InstaVaultDatabase
 import com.example.data.db.MediaEntity
+import com.example.data.db.MediaMessageLink
 import com.example.data.db.ParseLogEntity
 import com.example.data.db.ReactionEntity
 import com.example.data.db.ThreadEntity
@@ -296,6 +298,15 @@ class ExportScanner(
         val linkResolver = MediaLinkResolver(db.mediaDao().getAllPathIds())
         val threadLogBatch = ArrayList<ParseLogEntity>(200)
 
+        // Own names = custom names + account username/display name parsed from the profile files
+        // (profile files are parsed in Phase 3, before this phase).
+        val selfAccount = db.accountDao().getSelfAccount()
+        val effectiveMyNames: Set<String> = buildSet {
+            addAll(myNames)
+            selfAccount?.username?.takeIf { it.isNotBlank() && !it.equals("account", ignoreCase = true) }?.let { add(it) }
+            selfAccount?.displayName?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }
+
         for ((threadId, entries) in threadGroups) {
             if (isCancelled()) break
 
@@ -347,7 +358,7 @@ class ExportScanner(
                             threadId = threadId,
                             fileOrder = fileOrder,
                             fallbackTitle = threadTitle,
-                            myNames = myNames,
+                            myNames = effectiveMyNames,
                             isCancelled = isCancelled
                         )
                     } ?: error("Cannot open stream")
@@ -359,34 +370,40 @@ class ExportScanner(
                     val msgList = parsedFile.messagesOldestFirst
                     count = msgList.size
                     if (msgList.isNotEmpty()) {
-                        // Insert in chunks of 200 and link reactions + media via O(1) MediaLinkResolver
+                        // Insert in chunks and link reactions + media inside ONE transaction per chunk
                         for (chunk in msgList.chunked(200)) {
-                            val ids = db.messageDao().insertAll(chunk.map { it.entity })
-                            val reactionBatch = mutableListOf<ReactionEntity>()
-                            chunk.forEachIndexed { idx, parsed ->
-                                val msgId = ids[idx]
-                                distinctSenders.add(parsed.entity.sender)
-                                if (parsed.entity.timestamp >= lastTimestamp) {
-                                    lastTimestamp = parsed.entity.timestamp
-                                    lastPreview = when {
-                                        parsed.entity.text.isNotBlank() -> parsed.entity.text.take(120)
-                                        parsed.mediaRefs.isNotEmpty() -> "📎 ${parsed.mediaRefs.size}"
-                                        parsed.entity.shareUrl.isNotBlank() -> "🔗 ${parsed.entity.shareCaption.ifBlank { parsed.entity.shareUrl }.take(80)}"
-                                        else -> ""
+                            db.withTransaction {
+                                val ids = db.messageDao().insertAll(chunk.map { it.entity })
+                                val reactionBatch = mutableListOf<ReactionEntity>()
+                                val linkBatch = ArrayList<MediaMessageLink>()
+                                chunk.forEachIndexed { idx, parsed ->
+                                    val msgId = ids[idx]
+                                    distinctSenders.add(parsed.entity.sender)
+                                    if (parsed.entity.timestamp >= lastTimestamp) {
+                                        lastTimestamp = parsed.entity.timestamp
+                                        lastPreview = when {
+                                            parsed.entity.text.isNotBlank() -> parsed.entity.text.take(120)
+                                            parsed.mediaRefs.isNotEmpty() -> "\uD83D\uDCCE ${parsed.mediaRefs.size}"
+                                            parsed.entity.shareUrl.isNotBlank() -> "\uD83D\uDD17 ${parsed.entity.shareCaption.ifBlank { parsed.entity.shareUrl }.take(80)}"
+                                            else -> ""
+                                        }
+                                    }
+                                    parsed.reactions.forEach { r ->
+                                        reactionBatch.add(r.copy(messageId = msgId))
+                                    }
+                                    parsed.mediaRefs.forEach { ref ->
+                                        val resolvedId = linkResolver.resolve(ref, folderPath)
+                                        if (resolvedId != null) {
+                                            linkBatch.add(MediaMessageLink(resolvedId, msgId))
+                                        }
                                     }
                                 }
-                                parsed.reactions.forEach { r ->
-                                    reactionBatch.add(r.copy(messageId = msgId))
+                                if (reactionBatch.isNotEmpty()) {
+                                    db.reactionDao().insertAll(reactionBatch)
                                 }
-                                parsed.mediaRefs.forEach { ref ->
-                                    val resolvedId = linkResolver.resolve(ref, folderPath)
-                                    if (resolvedId != null) {
-                                        db.mediaDao().linkToMessage(resolvedId, msgId, threadId)
-                                    }
+                                if (linkBatch.isNotEmpty()) {
+                                    db.mediaDao().linkAll(linkBatch, threadId)
                                 }
-                            }
-                            if (reactionBatch.isNotEmpty()) {
-                                db.reactionDao().insertAll(reactionBatch)
                             }
                         }
                         totalMessages += count

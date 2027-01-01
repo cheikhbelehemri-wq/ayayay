@@ -193,6 +193,11 @@ data class MediaPathId(
     val relativePath: String
 )
 
+data class MediaMessageLink(
+    val mediaId: Long,
+    val messageId: Long
+)
+
 data class MessageWithMeta(
     val message: MessageEntity,
     val media: List<MediaEntity>,
