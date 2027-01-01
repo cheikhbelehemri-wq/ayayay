@@ -60,7 +60,16 @@ jobs:
           fi
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest --stacktrace > /tmp/unit-tests.log 2>&1
+          status=$?
+          tail -n 80 /tmp/unit-tests.log
+          if [ $status -ne 0 ]; then
+            summary=$(grep -E "FAILED|error:|e: |Exception|What went wrong|Caused by" /tmp/unit-tests.log | head -n 12 | tr '\n' '|' | cut -c1-1500)
+            echo "::error title=Unit tests failed::$summary"
+          fi
+          exit $status
 
       - name: Build Debug APK
         run: |
