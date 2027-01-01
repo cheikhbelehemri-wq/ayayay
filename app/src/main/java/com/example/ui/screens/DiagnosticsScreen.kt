@@ -171,12 +171,15 @@ fun DiagnosticsScreen(
         containerColor = cs.background,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background),
                 title = { Text(strings.diagnosticsTitle, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("diagnostics_back_button")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
                     }
+                },
+                actions = {
+                    Spacer(Modifier.width(60.dp))
                 }
             )
         }

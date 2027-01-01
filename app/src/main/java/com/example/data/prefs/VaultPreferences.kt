@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 private val Context.vaultDataStore: DataStore<Preferences> by preferencesDataStore(name = "instavault_prefs")
 
@@ -40,6 +41,7 @@ class VaultPreferences(private val context: Context) {
         val TOTAL_DISCOVERED_FILES = intPreferencesKey("total_discovered_files")
         val TOTAL_HTML_FILES = intPreferencesKey("total_html_files")
         val IS_INDEX_COMPLETE = intPreferencesKey("is_index_complete")
+        val FOLLOWER_QUEUE_JSON = stringPreferencesKey("follower_queue_progress_json")
     }
 
     val settingsFlow: Flow<VaultSettings> = context.vaultDataStore.data.map { prefs ->
@@ -102,12 +104,50 @@ class VaultPreferences(private val context: Context) {
         }
     }
 
+    val queueProgressFlow: Flow<Map<String, Int>> = context.vaultDataStore.data.map { prefs ->
+        val raw = prefs[Keys.FOLLOWER_QUEUE_JSON].orEmpty()
+        if (raw.isBlank()) {
+            emptyMap()
+        } else {
+            runCatching {
+                val obj = JSONObject(raw)
+                buildMap {
+                    val keys = obj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        put(k, obj.optInt(k, 0).coerceAtLeast(0))
+                    }
+                }
+            }.getOrDefault(emptyMap())
+        }
+    }
+
+    suspend fun setQueueIndex(category: String, index: Int) {
+        context.vaultDataStore.edit { prefs ->
+            val raw = prefs[Keys.FOLLOWER_QUEUE_JSON].orEmpty()
+            val obj = if (raw.isBlank()) JSONObject() else runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+            obj.put(category, index.coerceAtLeast(0))
+            prefs[Keys.FOLLOWER_QUEUE_JSON] = obj.toString()
+        }
+    }
+
+    suspend fun clearQueueIndex(category: String) {
+        context.vaultDataStore.edit { prefs ->
+            val raw = prefs[Keys.FOLLOWER_QUEUE_JSON].orEmpty()
+            if (raw.isBlank()) return@edit
+            val obj = runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+            obj.remove(category)
+            prefs[Keys.FOLLOWER_QUEUE_JSON] = obj.toString()
+        }
+    }
+
     suspend fun clearIndexStats() {
         context.vaultDataStore.edit {
             it[Keys.LAST_INDEXED_AT] = 0L
             it[Keys.TOTAL_DISCOVERED_FILES] = 0
             it[Keys.TOTAL_HTML_FILES] = 0
             it[Keys.IS_INDEX_COMPLETE] = 0
+            it.remove(Keys.FOLLOWER_QUEUE_JSON)
         }
     }
 }

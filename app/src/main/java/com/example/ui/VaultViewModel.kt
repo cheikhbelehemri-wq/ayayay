@@ -133,6 +133,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         emptyList()
     )
 
+    val activityLinkCountsByCategory: StateFlow<List<CategoryCount>> = repo.activityLinkCountsByCategoryFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        emptyList()
+    )
+
     val parseLogs: StateFlow<List<ParseLogEntity>> = repo.parseLogFlow.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
@@ -188,6 +194,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     val pendingFollowerFilter = MutableStateFlow("all")
     val pendingActivityCategory = MutableStateFlow("all")
 
+    // Persistent guided Instagram queue progress per category key
+    val queueProgress: StateFlow<Map<String, Int>> = repo.queueProgressFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        emptyMap()
+    )
+
     init {
         WorkManager.getInstance(application)
             .getWorkInfosForUniqueWorkFlow(ExportIndexWorker.UNIQUE_WORK_NAME)
@@ -236,6 +249,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setFollowerFilter(filter: String) {
         pendingFollowerFilter.value = filter
+    }
+
+    fun setQueueIndex(category: String, index: Int) {
+        viewModelScope.launch { repo.prefs.setQueueIndex(category, index) }
+    }
+
+    fun clearQueueIndex(category: String) {
+        viewModelScope.launch { repo.prefs.clearQueueIndex(category) }
     }
 
     fun setActivityCategory(category: String) {
@@ -341,6 +362,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun loadActivitiesPage(category: String, query: String, limit: Int, offset: Int): List<ActivityEntity> =
         repo.getActivitiesPaged(category, query, limit, offset)
+
+    suspend fun loadActionableActivities(category: String): List<ActivityEntity> =
+        repo.getActionableActivities(category)
 
     suspend fun exportDiagnosticsJson(targetUri: Uri): Boolean =
         repo.exportDiagnosticsJsonToUri(targetUri)

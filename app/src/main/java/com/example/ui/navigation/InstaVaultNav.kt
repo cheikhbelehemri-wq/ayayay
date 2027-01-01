@@ -6,32 +6,19 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -41,6 +28,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.ui.VaultViewModel
+import com.example.ui.components.CornerMenuOverlay
+import com.example.ui.components.buildCornerDestinations
 import com.example.ui.i18n.LocalVaultStrings
 import com.example.ui.screens.ActivityScreen
 import com.example.ui.screens.ChatDetailScreen
@@ -53,6 +42,7 @@ import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ThreadsListScreen
 import com.example.ui.screens.WelcomeScreen
+import com.example.ui.theme.LocalIsDarkTheme
 
 object VaultRoutes {
     const val WELCOME = "welcome"
@@ -70,19 +60,12 @@ object VaultRoutes {
     fun chatRoute(threadId: String): String = "chat/${Uri.encode(threadId)}"
 }
 
-private data class BottomNavDest(
-    val route: String,
-    val label: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-    val tag: String
-)
-
 @Composable
 fun InstaVaultNavHost(
     viewModel: VaultViewModel
 ) {
     val strings = LocalVaultStrings.current
+    val isDark = LocalIsDarkTheme.current
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -101,6 +84,7 @@ fun InstaVaultNavHost(
     val extlessPhotos by viewModel.extensionlessPhotoCount.collectAsStateWithLifecycle()
     val activityCount by viewModel.activityCount.collectAsStateWithLifecycle()
     val activityCounts by viewModel.activityCountsByCategory.collectAsStateWithLifecycle()
+    val activityLinkCounts by viewModel.activityLinkCountsByCategory.collectAsStateWithLifecycle()
     val parseLogs by viewModel.parseLogs.collectAsStateWithLifecycle()
     val htmlProcessed by viewModel.htmlProcessedCount.collectAsStateWithLifecycle()
     val htmlErrors by viewModel.htmlErrorCount.collectAsStateWithLifecycle()
@@ -113,22 +97,21 @@ fun InstaVaultNavHost(
     val knownSenders by viewModel.knownSenders.collectAsStateWithLifecycle()
     val pendingFollowerFilter by viewModel.pendingFollowerFilter.collectAsStateWithLifecycle()
     val pendingActivityCategory by viewModel.pendingActivityCategory.collectAsStateWithLifecycle()
+    val queueProgress by viewModel.queueProgress.collectAsStateWithLifecycle()
+
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
 
     val startDest = if (settings.lastIndexedAt > 0L || totalLogged > 0) VaultRoutes.HOME else VaultRoutes.WELCOME
-
-    val bottomItems = listOf(
-        BottomNavDest(VaultRoutes.HOME, strings.navHome, Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-        BottomNavDest(VaultRoutes.MESSAGES, strings.navMessages, Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, "nav_messages"),
-        BottomNavDest(VaultRoutes.GALLERY, strings.navGallery, Icons.Filled.PhotoLibrary, Icons.Outlined.PhotoLibrary, "nav_gallery"),
-        BottomNavDest(VaultRoutes.ACTIVITY, strings.navActivity, Icons.Filled.History, Icons.Outlined.History, "nav_activity"),
-        BottomNavDest(VaultRoutes.SETTINGS, strings.navSettings, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
-    )
-
-    val showBottomBar = currentRoute in bottomItems.map { it.route }
 
     val followersOnlyCount = followerCounts.firstOrNull { it.kind == "follower" }?.count ?: 0
     val followingOnlyCount = followerCounts.firstOrNull { it.kind == "following" }?.count ?: 0
     val savedCount = activityCounts.filter { it.category == "saved_post" || it.category == "saved_music" }.sumOf { it.count }
+    val hasActiveFollowerQueue = remember(queueProgress) {
+        queueProgress.entries.any { !it.key.startsWith("act:") && it.value > 0 }
+    }
+    val hasActiveActivityQueue = remember(queueProgress) {
+        queueProgress.entries.any { it.key.startsWith("act:") && it.value > 0 }
+    }
 
     fun navigateTopTab(route: String) {
         navController.navigate(route) {
@@ -140,270 +123,291 @@ fun InstaVaultNavHost(
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            if (showBottomBar) {
-                androidx.compose.foundation.layout.Column {
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                    )
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp
-                    ) {
-                        bottomItems.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    if (dest.route == VaultRoutes.ACTIVITY) {
-                                        viewModel.setActivityCategory("all")
-                                    }
-                                    navigateTopTab(dest.route)
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
-                                    )
-                                },
-                                label = { Text(dest.label, maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary
-                                ),
-                                modifier = Modifier.testTag(dest.tag)
-                            )
+    fun navigateSection(section: String) {
+        menuExpanded = false
+        when (section) {
+            "home" -> navigateTopTab(VaultRoutes.HOME)
+            "profile" -> navController.navigate(VaultRoutes.PROFILE) { launchSingleTop = true }
+            "followers" -> {
+                viewModel.setFollowerFilter("all")
+                navController.navigate(VaultRoutes.FOLLOWERS) { launchSingleTop = true }
+            }
+            "messages" -> navigateTopTab(VaultRoutes.MESSAGES)
+            "gallery" -> navigateTopTab(VaultRoutes.GALLERY)
+            "activity" -> {
+                viewModel.setActivityCategory("all")
+                navigateTopTab(VaultRoutes.ACTIVITY)
+            }
+            "saved" -> {
+                viewModel.setActivityCategory("saved_hub")
+                navigateTopTab(VaultRoutes.ACTIVITY)
+            }
+            "search" -> navController.navigate(VaultRoutes.SEARCH) { launchSingleTop = true }
+            "diagnostics" -> navController.navigate(VaultRoutes.DIAGNOSTICS) { launchSingleTop = true }
+            "settings" -> navigateTopTab(VaultRoutes.SETTINGS)
+        }
+    }
+
+    val menuLabels = remember(strings) {
+        mapOf(
+            "home" to strings.navHome,
+            "profile" to strings.sectionProfile,
+            "followers" to strings.sectionFollowers,
+            "messages" to strings.navMessages,
+            "gallery" to strings.navGallery,
+            "activity" to strings.navActivity,
+            "search" to strings.sectionSearch,
+            "diagnostics" to strings.sectionDiagnostics,
+            "settings" to strings.navSettings
+        )
+    }
+
+    val menuDestinations = remember(currentRoute, hasActiveFollowerQueue, hasActiveActivityQueue, menuLabels) {
+        buildCornerDestinations(
+            currentRoute = currentRoute,
+            hasActiveQueue = hasActiveFollowerQueue,
+            labels = menuLabels,
+            hasActiveActivityQueue = hasActiveActivityQueue
+        )
+    }
+
+    val showCornerMenu = currentRoute != null && currentRoute != VaultRoutes.WELCOME
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background
+        ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = startDest,
+                modifier = Modifier.padding(innerPadding),
+                enterTransition = { fadeIn(tween(180)) + slideInHorizontally(tween(200)) { it / 24 } },
+                exitTransition = { fadeOut(tween(140)) },
+                popEnterTransition = { fadeIn(tween(160)) },
+                popExitTransition = { fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { it / 24 } }
+            ) {
+                composable(VaultRoutes.WELCOME) {
+                    WelcomeScreen(
+                        settings = settings,
+                        loggedFilesCount = totalLogged,
+                        activeProgress = activeProgress,
+                        onZipFilesPicked = { uris ->
+                            viewModel.onZipFilesPicked(uris)
+                            navController.navigate(VaultRoutes.HOME) {
+                                popUpTo(VaultRoutes.WELCOME) { inclusive = true }
+                            }
+                        },
+                        onFolderPicked = { uri ->
+                            viewModel.onExportFolderPicked(uri)
+                            navController.navigate(VaultRoutes.HOME) {
+                                popUpTo(VaultRoutes.WELCOME) { inclusive = true }
+                            }
+                        },
+                        onContinueHome = {
+                            navController.navigate(VaultRoutes.HOME) {
+                                popUpTo(VaultRoutes.WELCOME) { inclusive = true }
+                            }
+                        },
+                        onReindex = { full -> viewModel.reindex(full) },
+                        onCancelIndexing = { viewModel.cancelIndexing() },
+                        onToggleLanguage = {
+                            viewModel.setLanguage(if (settings.language == "en") "ar" else "en")
                         }
-                    }
+                    )
+                }
+
+                composable(VaultRoutes.HOME) {
+                    HomeScreen(
+                        settings = settings,
+                        selfAccount = selfAccount,
+                        followersCount = followersOnlyCount,
+                        threadsCount = threadCount,
+                        messagesCount = messageCount,
+                        mediaCount = mediaCount,
+                        mediaCountsByType = mediaCounts,
+                        activityCount = activityCount,
+                        savedCount = savedCount,
+                        htmlProcessed = htmlProcessed,
+                        htmlErrors = htmlErrors,
+                        totalErrors = totalErrors,
+                        totalLogged = totalLogged,
+                        activeProgress = activeProgress,
+                        lastWorkState = lastWorkState,
+                        onCancelIndexing = { viewModel.cancelIndexing() },
+                        onReindex = { viewModel.reindex(fullReindex = true) },
+                        onNavigateSection = { section -> navigateSection(section) }
+                    )
+                }
+
+                composable(VaultRoutes.PROFILE) {
+                    ProfileScreen(
+                        account = selfAccount,
+                        followersCount = followersOnlyCount,
+                        followingCount = followingOnlyCount,
+                        onBack = { navController.popBackStack() },
+                        onOpenFollowers = { filter ->
+                            viewModel.setFollowerFilter(filter)
+                            navController.navigate(VaultRoutes.FOLLOWERS) { launchSingleTop = true }
+                        }
+                    )
+                }
+
+                composable(VaultRoutes.FOLLOWERS) {
+                    FollowersScreen(
+                        allItems = followers,
+                        initialFilter = pendingFollowerFilter,
+                        queueProgress = queueProgress,
+                        onSetQueueIndex = { category, index -> viewModel.setQueueIndex(category, index) },
+                        onClearQueueIndex = { category -> viewModel.clearQueueIndex(category) },
+                        onFilterSelected = { viewModel.setFollowerFilter(it) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(VaultRoutes.MESSAGES) {
+                    ThreadsListScreen(
+                        threads = threads,
+                        onOpenThread = { threadId ->
+                            navController.navigate(VaultRoutes.chatRoute(threadId)) { launchSingleTop = true }
+                        }
+                    )
+                }
+
+                composable(
+                    route = VaultRoutes.CHAT,
+                    arguments = listOf(navArgument("threadId") { type = NavType.StringType })
+                ) { entry ->
+                    val rawId = entry.arguments?.getString("threadId").orEmpty()
+                    val threadId = Uri.decode(rawId)
+                    val thread by viewModel.observeThread(threadId).collectAsStateWithLifecycle(initialValue = null)
+                    val messages by viewModel.observeMessages(threadId).collectAsStateWithLifecycle(initialValue = emptyList())
+                    val threadMedia by viewModel.observeThreadMedia(threadId).collectAsStateWithLifecycle(initialValue = emptyList())
+                    val threadReactions by viewModel.observeThreadReactions(threadId).collectAsStateWithLifecycle(initialValue = emptyList())
+
+                    ChatDetailScreen(
+                        thread = thread,
+                        messages = messages,
+                        media = threadMedia,
+                        reactions = threadReactions,
+                        onBack = { navController.popBackStack() },
+                        onExportMedia = { src, dst -> viewModel.exportMedia(src, dst) }
+                    )
+                }
+
+                composable(VaultRoutes.GALLERY) {
+                    GalleryScreen(
+                        totalCount = mediaCount,
+                        mediaCountsByType = mediaCounts,
+                        mediaCountsBySource = mediaSourceCounts,
+                        observeFilteredCount = { type, source ->
+                            viewModel.observeMediaCount(type, source)
+                        },
+                        loadPage = { type, source, limit, offset, sortOrder ->
+                            viewModel.loadMediaPage(type, source, limit, offset, sortOrder)
+                        },
+                        onExportMedia = { src, dst -> viewModel.exportMedia(src, dst) }
+                    )
+                }
+
+                composable(VaultRoutes.ACTIVITY) {
+                    ActivityScreen(
+                        countsByCategory = activityCounts,
+                        linkCountsByCategory = activityLinkCounts,
+                        selectedCategoryKey = pendingActivityCategory,
+                        queueProgress = queueProgress,
+                        onSetQueueIndex = { key, index -> viewModel.setQueueIndex(key, index) },
+                        onClearQueueIndex = { key -> viewModel.clearQueueIndex(key) },
+                        onSelectCategory = { viewModel.setActivityCategory(it) },
+                        loadPage = { category, query, limit, offset ->
+                            viewModel.loadActivitiesPage(category, query, limit, offset)
+                        },
+                        loadActionableItems = { category ->
+                            viewModel.loadActionableActivities(category)
+                        },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(VaultRoutes.SEARCH) {
+                    SearchScreen(
+                        query = searchQuery,
+                        results = searchResults,
+                        onQueryChange = { viewModel.updateGlobalSearch(it) },
+                        onOpenThread = { threadId ->
+                            navController.navigate(VaultRoutes.chatRoute(threadId)) { launchSingleTop = true }
+                        },
+                        onExportMedia = { src, dst -> viewModel.exportMedia(src, dst) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(VaultRoutes.DIAGNOSTICS) {
+                    DiagnosticsScreen(
+                        settings = settings,
+                        logs = parseLogs,
+                        followerCounts = followerCounts,
+                        mediaCounts = mediaCounts,
+                        extensionlessAudioCount = extlessAudio,
+                        extensionlessPhotoCount = extlessPhotos,
+                        activityCounts = activityCounts,
+                        threadsCount = threadCount,
+                        messagesCount = messageCount,
+                        onExportDiagnostics = { uri -> viewModel.exportDiagnosticsJson(uri) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(VaultRoutes.SETTINGS) {
+                    SettingsScreen(
+                        settings = settings,
+                        knownSenders = knownSenders,
+                        isIndexing = activeProgress != null && activeProgress?.phase != "error",
+                        onOpenHomeProgress = { navigateTopTab(VaultRoutes.HOME) },
+                        onLoadKnownSenders = { viewModel.loadKnownSenders() },
+                        onLanguageChange = { viewModel.setLanguage(it) },
+                        onThemeChange = { viewModel.setThemeMode(it) },
+                        onSaveMyNames = { names, done -> viewModel.saveMyNames(names, done) },
+                        onZipFilesPicked = { uris ->
+                            viewModel.onZipFilesPicked(uris)
+                            navigateTopTab(VaultRoutes.HOME)
+                        },
+                        onFolderPicked = { uri ->
+                            viewModel.onExportFolderPicked(uri)
+                            navigateTopTab(VaultRoutes.HOME)
+                        },
+                        onReindex = { full ->
+                            viewModel.reindex(full)
+                            navigateTopTab(VaultRoutes.HOME)
+                        },
+                        onDeleteLocalIndex = {
+                            viewModel.deleteLocalIndex()
+                            navController.navigate(VaultRoutes.WELCOME) {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        },
+                        onExportIndexJson = { uri -> viewModel.exportFullIndexJson(uri) }
+                    )
                 }
             }
         }
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = startDest,
-            modifier = Modifier.padding(innerPadding),
-            enterTransition = { fadeIn(tween(200)) + slideInHorizontally(tween(220)) { it / 18 } },
-            exitTransition = { fadeOut(tween(150)) },
-            popEnterTransition = { fadeIn(tween(180)) },
-            popExitTransition = { fadeOut(tween(160)) + slideOutHorizontally(tween(200)) { it / 18 } }
-        ) {
-            composable(VaultRoutes.WELCOME) {
-                WelcomeScreen(
-                    settings = settings,
-                    loggedFilesCount = totalLogged,
-                    activeProgress = activeProgress,
-                    onZipFilesPicked = { uris ->
-                        viewModel.onZipFilesPicked(uris)
-                        navController.navigate(VaultRoutes.HOME) {
-                            popUpTo(VaultRoutes.WELCOME) { inclusive = true }
-                        }
-                    },
-                    onFolderPicked = { uri ->
-                        viewModel.onExportFolderPicked(uri)
-                        navController.navigate(VaultRoutes.HOME) {
-                            popUpTo(VaultRoutes.WELCOME) { inclusive = true }
-                        }
-                    },
-                    onContinueHome = {
-                        navController.navigate(VaultRoutes.HOME) {
-                            popUpTo(VaultRoutes.WELCOME) { inclusive = true }
-                        }
-                    },
-                    onReindex = { full -> viewModel.reindex(full) },
-                    onCancelIndexing = { viewModel.cancelIndexing() },
-                    onToggleLanguage = {
-                        viewModel.setLanguage(if (settings.language == "en") "ar" else "en")
-                    }
-                )
-            }
 
-            composable(VaultRoutes.HOME) {
-                HomeScreen(
-                    settings = settings,
-                    selfAccount = selfAccount,
-                    followersCount = followersOnlyCount,
-                    threadsCount = threadCount,
-                    messagesCount = messageCount,
-                    mediaCount = mediaCount,
-                    mediaCountsByType = mediaCounts,
-                    activityCount = activityCount,
-                    savedCount = savedCount,
-                    htmlProcessed = htmlProcessed,
-                    htmlErrors = htmlErrors,
-                    totalErrors = totalErrors,
-                    totalLogged = totalLogged,
-                    activeProgress = activeProgress,
-                    lastWorkState = lastWorkState,
-                    onCancelIndexing = { viewModel.cancelIndexing() },
-                    onReindex = { viewModel.reindex(fullReindex = true) },
-                    onNavigateSection = { section ->
-                        when (section) {
-                            "profile" -> navController.navigate(VaultRoutes.PROFILE) { launchSingleTop = true }
-                            "followers" -> {
-                                viewModel.setFollowerFilter("all")
-                                navController.navigate(VaultRoutes.FOLLOWERS) { launchSingleTop = true }
-                            }
-                            "messages" -> navigateTopTab(VaultRoutes.MESSAGES)
-                            "gallery" -> navigateTopTab(VaultRoutes.GALLERY)
-                            "activity" -> {
-                                viewModel.setActivityCategory("all")
-                                navigateTopTab(VaultRoutes.ACTIVITY)
-                            }
-                            "saved" -> {
-                                viewModel.setActivityCategory("saved_post")
-                                navigateTopTab(VaultRoutes.ACTIVITY)
-                            }
-                            "search" -> navController.navigate(VaultRoutes.SEARCH) { launchSingleTop = true }
-                            "diagnostics" -> navController.navigate(VaultRoutes.DIAGNOSTICS) { launchSingleTop = true }
-                            "settings" -> navigateTopTab(VaultRoutes.SETTINGS)
-                        }
-                    }
-                )
-            }
-
-            composable(VaultRoutes.PROFILE) {
-                ProfileScreen(
-                    account = selfAccount,
-                    followersCount = followersOnlyCount,
-                    followingCount = followingOnlyCount,
-                    onBack = { navController.popBackStack() },
-                    onOpenFollowers = { filter ->
-                        viewModel.setFollowerFilter(filter)
-                        navController.navigate(VaultRoutes.FOLLOWERS) { launchSingleTop = true }
-                    }
-                )
-            }
-
-            composable(VaultRoutes.FOLLOWERS) {
-                FollowersScreen(
-                    allItems = followers,
-                    initialFilter = pendingFollowerFilter,
-                    onFilterSelected = { viewModel.setFollowerFilter(it) },
-                    onBack = { navController.popBackStack() }
-                )
-            }
-
-            composable(VaultRoutes.MESSAGES) {
-                ThreadsListScreen(
-                    threads = threads,
-                    onOpenThread = { threadId ->
-                        navController.navigate(VaultRoutes.chatRoute(threadId)) { launchSingleTop = true }
-                    }
-                )
-            }
-
-            composable(
-                route = VaultRoutes.CHAT,
-                arguments = listOf(navArgument("threadId") { type = NavType.StringType })
-            ) { entry ->
-                val rawId = entry.arguments?.getString("threadId").orEmpty()
-                val threadId = Uri.decode(rawId)
-                val thread by viewModel.observeThread(threadId).collectAsStateWithLifecycle(initialValue = null)
-                val messages by viewModel.observeMessages(threadId).collectAsStateWithLifecycle(initialValue = emptyList())
-                val threadMedia by viewModel.observeThreadMedia(threadId).collectAsStateWithLifecycle(initialValue = emptyList())
-                val threadReactions by viewModel.observeThreadReactions(threadId).collectAsStateWithLifecycle(initialValue = emptyList())
-
-                ChatDetailScreen(
-                    thread = thread,
-                    messages = messages,
-                    media = threadMedia,
-                    reactions = threadReactions,
-                    onBack = { navController.popBackStack() },
-                    onExportMedia = { src, dst -> viewModel.exportMedia(src, dst) }
-                )
-            }
-
-            composable(VaultRoutes.GALLERY) {
-                GalleryScreen(
-                    totalCount = mediaCount,
-                    mediaCountsByType = mediaCounts,
-                    mediaCountsBySource = mediaSourceCounts,
-                    observeFilteredCount = { type, source ->
-                        viewModel.observeMediaCount(type, source)
-                    },
-                    loadPage = { type, source, limit, offset, sortOrder ->
-                        viewModel.loadMediaPage(type, source, limit, offset, sortOrder)
-                    },
-                    onExportMedia = { src, dst -> viewModel.exportMedia(src, dst) }
-                )
-            }
-
-            composable(VaultRoutes.ACTIVITY) {
-                ActivityScreen(
-                    countsByCategory = activityCounts,
-                    selectedCategoryKey = pendingActivityCategory,
-                    onSelectCategory = { viewModel.setActivityCategory(it) },
-                    loadPage = { category, query, limit, offset ->
-                        viewModel.loadActivitiesPage(category, query, limit, offset)
-                    }
-                )
-            }
-
-            composable(VaultRoutes.SEARCH) {
-                SearchScreen(
-                    query = searchQuery,
-                    results = searchResults,
-                    onQueryChange = { viewModel.updateGlobalSearch(it) },
-                    onOpenThread = { threadId ->
-                        navController.navigate(VaultRoutes.chatRoute(threadId)) { launchSingleTop = true }
-                    },
-                    onExportMedia = { src, dst -> viewModel.exportMedia(src, dst) },
-                    onBack = { navController.popBackStack() }
-                )
-            }
-
-            composable(VaultRoutes.DIAGNOSTICS) {
-                DiagnosticsScreen(
-                    settings = settings,
-                    logs = parseLogs,
-                    followerCounts = followerCounts,
-                    mediaCounts = mediaCounts,
-                    extensionlessAudioCount = extlessAudio,
-                    extensionlessPhotoCount = extlessPhotos,
-                    activityCounts = activityCounts,
-                    threadsCount = threadCount,
-                    messagesCount = messageCount,
-                    onExportDiagnostics = { uri -> viewModel.exportDiagnosticsJson(uri) },
-                    onBack = { navController.popBackStack() }
-                )
-            }
-
-            composable(VaultRoutes.SETTINGS) {
-                SettingsScreen(
-                    settings = settings,
-                    knownSenders = knownSenders,
-                    isIndexing = activeProgress != null && activeProgress?.phase != "error",
-                    onOpenHomeProgress = { navigateTopTab(VaultRoutes.HOME) },
-                    onLoadKnownSenders = { viewModel.loadKnownSenders() },
-                    onLanguageChange = { viewModel.setLanguage(it) },
-                    onThemeChange = { viewModel.setThemeMode(it) },
-                    onSaveMyNames = { names, done -> viewModel.saveMyNames(names, done) },
-                    onZipFilesPicked = { uris ->
-                        viewModel.onZipFilesPicked(uris)
-                        navigateTopTab(VaultRoutes.HOME)
-                    },
-                    onFolderPicked = { uri ->
-                        viewModel.onExportFolderPicked(uri)
-                        navigateTopTab(VaultRoutes.HOME)
-                    },
-                    onReindex = { full ->
-                        viewModel.reindex(full)
-                        navigateTopTab(VaultRoutes.HOME)
-                    },
-                    onDeleteLocalIndex = {
-                        viewModel.deleteLocalIndex()
-                        navController.navigate(VaultRoutes.WELCOME) {
-                            popUpTo(0) { inclusive = true }
-                        }
-                    },
-                    onExportIndexJson = { uri -> viewModel.exportFullIndexJson(uri) }
-                )
-            }
+        if (showCornerMenu) {
+            CornerMenuOverlay(
+                expanded = menuExpanded,
+                onToggleExpanded = { menuExpanded = !menuExpanded },
+                onDismiss = { menuExpanded = false },
+                currentUsername = selfAccount?.username,
+                totalLoggedFiles = totalLogged,
+                destinations = menuDestinations,
+                onSelectDestination = { navigateSection(it) },
+                onToggleTheme = {
+                    viewModel.setThemeMode(if (isDark) "light" else "dark")
+                }
+            )
         }
     }
 }

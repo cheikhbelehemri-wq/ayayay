@@ -34,7 +34,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,8 +60,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -79,6 +83,8 @@ import com.example.ui.components.formatTimeOnly
 import com.example.ui.components.formatTimestamp
 import com.example.ui.components.openExternalUrl
 import com.example.ui.i18n.LocalVaultStrings
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.TabularNumsFeature
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,6 +101,7 @@ fun ChatDetailScreen(
     val strings = LocalVaultStrings.current
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var searchQuery by remember { mutableStateOf("") }
     var searchVisible by remember { mutableStateOf(false) }
@@ -110,24 +117,34 @@ fun ChatDetailScreen(
 
     val filteredMessages by remember(messages, searchQuery, mediaOnly, mediaByMsgId) {
         derivedStateOf {
-            messages.filter { msg ->
-                val matchesMedia = !mediaOnly || (mediaByMsgId[msg.id]?.isNotEmpty() == true) || msg.kind == "media"
-                val q = searchQuery.trim().lowercase()
-                val matchesQuery = q.isEmpty() ||
-                    msg.text.lowercase().contains(q) ||
-                    msg.sender.lowercase().contains(q) ||
-                    msg.shareCaption.lowercase().contains(q)
-                matchesMedia && matchesQuery
+            val q = searchQuery.trim().lowercase()
+            if (q.isEmpty() && !mediaOnly) {
+                messages
+            } else {
+                messages.filter { msg ->
+                    val matchesMedia = !mediaOnly || (mediaByMsgId[msg.id]?.isNotEmpty() == true) || msg.kind == "media"
+                    val matchesQuery = q.isEmpty() ||
+                        msg.text.lowercase().contains(q) ||
+                        msg.sender.lowercase().contains(q) ||
+                        msg.shareCaption.lowercase().contains(q)
+                    matchesMedia && matchesQuery
+                }
             }
+        }
+    }
+
+    // Precompute date header strings once per filtered list change to eliminate per-frame formatting lag
+    val dateLabels = remember(filteredMessages, strings.isArabic) {
+        Array(filteredMessages.size) { i ->
+            val ts = filteredMessages[i].timestamp
+            if (ts > 0L) formatTimestamp(ts, strings.isArabic, false) else ""
         }
     }
 
     val listState = rememberLazyListState()
     val showJumpToBottom by remember {
         derivedStateOf {
-            val total = listState.layoutInfo.totalItemsCount
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 12 && lastVisible < total - 3
+            listState.firstVisibleItemIndex > 2
         }
     }
 
@@ -142,13 +159,14 @@ fun ChatDetailScreen(
             ) {
                 SmallFloatingActionButton(
                     onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         scope.launch {
-                            listState.animateScrollToItem((filteredMessages.size - 1).coerceAtLeast(0))
+                            listState.animateScrollToItem(0)
                         }
                     },
                     containerColor = cs.surface,
                     contentColor = cs.primary,
-                    elevation = FloatingActionButtonDefaults.elevation(3.dp),
+                    elevation = FloatingActionButtonDefaults.elevation(2.dp),
                     modifier = Modifier.testTag("chat_jump_bottom")
                 ) {
                     Icon(
@@ -160,7 +178,7 @@ fun ChatDetailScreen(
         },
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background),
                 title = {
                     Column {
                         Text(
@@ -173,7 +191,8 @@ fun ChatDetailScreen(
                         if (thread != null) {
                             Text(
                                 text = "${formatCount(filteredMessages.size)} ${strings.messageCountSuffix}",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
+                                fontFamily = JetBrainsMonoFontFamily,
                                 color = cs.onSurfaceVariant
                             )
                         }
@@ -194,6 +213,7 @@ fun ChatDetailScreen(
                             contentDescription = strings.searchInChat
                         )
                     }
+                    Spacer(Modifier.width(58.dp))
                 }
             )
         }
@@ -203,49 +223,64 @@ fun ChatDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            Surface(color = cs.surface) {
-                Column {
-                    AnimatedVisibility(visible = searchVisible) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text(strings.searchInChat) },
-                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = cs.primary) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                unfocusedBorderColor = cs.outlineVariant,
-                                focusedBorderColor = cs.primary
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                                .testTag("chat_search_input")
-                        )
-                    }
-
-                    Row(
+            Column(modifier = Modifier.background(cs.background)) {
+                AnimatedVisibility(visible = searchVisible) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text(strings.searchInChat) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = cs.primary) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = cs.surface,
+                            unfocusedContainerColor = cs.surface,
+                            unfocusedBorderColor = cs.outlineVariant,
+                            focusedBorderColor = cs.primary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilterChip(
-                            selected = mediaOnly,
-                            onClick = { mediaOnly = !mediaOnly },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.PermMedia,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = { Text(strings.mediaOnlyFilter) },
-                            modifier = Modifier.testTag("chat_media_only_chip")
-                        )
-                    }
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag("chat_search_input")
+                    )
                 }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = mediaOnly,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            mediaOnly = !mediaOnly
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.PermMedia,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(strings.mediaOnlyFilter) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = cs.onSurface,
+                            selectedLabelColor = cs.surface,
+                            containerColor = cs.surface
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = mediaOnly,
+                            borderColor = cs.outlineVariant,
+                            selectedBorderColor = cs.onSurface
+                        ),
+                        modifier = Modifier.testTag("chat_media_only_chip")
+                    )
+                }
+                HorizontalDivider(thickness = 0.75.dp, color = cs.outlineVariant)
             }
 
             if (filteredMessages.isEmpty()) {
@@ -257,60 +292,94 @@ fun ChatDetailScreen(
             } else {
                 LazyColumn(
                     state = listState,
+                    reverseLayout = true,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Top)
                 ) {
-                    items(filteredMessages.size, key = { idx -> filteredMessages[idx].id }) { idx ->
+                    items(
+                        count = filteredMessages.size,
+                        key = { revIdx ->
+                            val idx = filteredMessages.lastIndex - revIdx
+                            filteredMessages[idx].id
+                        },
+                        contentType = { revIdx ->
+                            val idx = filteredMessages.lastIndex - revIdx
+                            if (filteredMessages[idx].kind == "system") "sys" else "msg"
+                        }
+                    ) { revIdx ->
+                        val idx = filteredMessages.lastIndex - revIdx
                         val msg = filteredMessages[idx]
-                        val prevDate = if (idx > 0) formatTimestamp(filteredMessages[idx - 1].timestamp, strings.isArabic, false) else ""
-                        val curDate = formatTimestamp(msg.timestamp, strings.isArabic, false)
+                        val curDate = dateLabels[idx]
+                        val prevDate = if (idx > 0) dateLabels[idx - 1] else ""
+                        val dateChanged = curDate.isNotBlank() && curDate != prevDate
 
-                        if (curDate.isNotBlank() && curDate != prevDate) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = cs.surfaceVariant.copy(alpha = 0.85f),
-                                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.5f))
+                        val prevMsg = if (idx > 0) filteredMessages[idx - 1] else null
+                        val nextMsg = if (idx < filteredMessages.lastIndex) filteredMessages[idx + 1] else null
+                        val sameSenderAsPrev = !dateChanged &&
+                            prevMsg != null &&
+                            prevMsg.kind != "system" &&
+                            msg.kind != "system" &&
+                            prevMsg.isMine == msg.isMine &&
+                            prevMsg.sender == msg.sender
+                        val sameSenderAsNext = nextMsg != null &&
+                            nextMsg.kind != "system" &&
+                            msg.kind != "system" &&
+                            (idx + 1 < dateLabels.size && dateLabels[idx + 1] == curDate) &&
+                            nextMsg.isMine == msg.isMine &&
+                            nextMsg.sender == msg.sender
+
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (dateChanged) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 12.dp, bottom = 8.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = curDate,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = cs.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = cs.surfaceVariant.copy(alpha = 0.85f),
+                                        border = BorderStroke(0.75.dp, cs.outlineVariant)
+                                    ) {
+                                        Text(
+                                            text = curDate,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
+                                            color = cs.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                        )
+                                    }
                                 }
                             }
-                        }
 
-                        if (msg.kind == "system") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = msg.text,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = cs.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 24.dp)
+                            if (msg.kind == "system") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = msg.text,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(horizontal = 24.dp)
+                                    )
+                                }
+                            } else {
+                                MessageBubble(
+                                    msg = msg,
+                                    attachments = mediaByMsgId[msg.id].orEmpty(),
+                                    msgReactions = reactionsByMsgId[msg.id].orEmpty(),
+                                    showSenderName = !sameSenderAsPrev,
+                                    isFirstInGroup = !sameSenderAsPrev,
+                                    isLastInGroup = !sameSenderAsNext,
+                                    onMediaClick = { viewerMedia = it },
+                                    onOpenLink = { openExternalUrl(context, it) },
+                                    modifier = Modifier.padding(top = if (sameSenderAsPrev) 1.dp else 7.dp)
                                 )
                             }
-                        } else {
-                            MessageBubble(
-                                msg = msg,
-                                attachments = mediaByMsgId[msg.id].orEmpty(),
-                                msgReactions = reactionsByMsgId[msg.id].orEmpty(),
-                                onMediaClick = { viewerMedia = it },
-                                onOpenLink = { openExternalUrl(context, it) }
-                            )
                         }
                     }
                 }
@@ -332,20 +401,35 @@ private fun MessageBubble(
     msg: MessageEntity,
     attachments: List<MediaEntity>,
     msgReactions: List<ReactionEntity>,
+    showSenderName: Boolean,
+    isFirstInGroup: Boolean,
+    isLastInGroup: Boolean,
     onMediaClick: (MediaEntity) -> Unit,
-    onOpenLink: (String) -> Unit
+    onOpenLink: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val strings = LocalVaultStrings.current
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val isMine = msg.isMine
 
-    val bubbleColor = if (isMine) cs.primary else cs.surface
-    val textColor = if (isMine) cs.onPrimary else cs.onSurface
-    val subColor = if (isMine) cs.onPrimary.copy(alpha = 0.78f) else cs.onSurfaceVariant
+    val bubbleColor = if (isMine) cs.onSurface else cs.surface
+    val textColor = if (isMine) cs.surface else cs.onSurface
+    val subColor = if (isMine) cs.surface.copy(alpha = 0.68f) else cs.onSurfaceVariant
+
+    val bubbleShape = RoundedCornerShape(
+        topStart = if (!isMine && !isFirstInGroup) 6.dp else 18.dp,
+        topEnd = if (isMine && !isFirstInGroup) 6.dp else 18.dp,
+        bottomStart = if (!isMine) {
+            if (isLastInGroup) 4.dp else 6.dp
+        } else 18.dp,
+        bottomEnd = if (isMine) {
+            if (isLastInGroup) 4.dp else 6.dp
+        } else 18.dp
+    )
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start
     ) {
         Column(
@@ -353,25 +437,22 @@ private fun MessageBubble(
             horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
         ) {
             Surface(
-                shape = RoundedCornerShape(
-                    topStart = 20.dp,
-                    topEnd = 20.dp,
-                    bottomStart = if (isMine) 20.dp else 5.dp,
-                    bottomEnd = if (isMine) 5.dp else 20.dp
-                ),
+                shape = bubbleShape,
                 color = bubbleColor,
-                border = if (isMine) null else BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f))
+                border = if (isMine) null else BorderStroke(0.75.dp, cs.outlineVariant)
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Text(
-                        text = msg.sender,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = subColor
-                    )
+                    if (showSenderName) {
+                        Text(
+                            text = msg.sender,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isMine) subColor else cs.primary
+                        )
+                    }
 
                     attachments.forEach { att ->
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(5.dp))
                         when (att.type) {
                             "audio" -> {
                                 InlineAudioPlayer(
@@ -384,11 +465,11 @@ private fun MessageBubble(
                             "sticker" -> {
                                 Box(
                                     modifier = Modifier
-                                        .size(148.dp)
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .size(144.dp)
+                                        .clip(RoundedCornerShape(12.dp))
                                         .background(
-                                            if (isMine) cs.onPrimary.copy(alpha = 0.1f)
-                                            else cs.surfaceVariant.copy(alpha = 0.55f)
+                                            if (isMine) cs.surface.copy(alpha = 0.08f)
+                                            else cs.surfaceVariant.copy(alpha = 0.5f)
                                         )
                                         .clickable { onMediaClick(att) },
                                     contentAlignment = Alignment.Center
@@ -396,7 +477,8 @@ private fun MessageBubble(
                                     AsyncImage(
                                         model = ImageRequest.Builder(context)
                                             .data(Uri.parse(att.uri))
-                                            .size(384)
+                                            .size(320)
+                                            .crossfade(false)
                                             .build(),
                                         contentDescription = strings.stickerAttachment,
                                         contentScale = ContentScale.Fit,
@@ -411,15 +493,16 @@ private fun MessageBubble(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(175.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.Black.copy(alpha = 0.2f))
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.Black.copy(alpha = 0.25f))
                                         .clickable { onMediaClick(att) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     AsyncImage(
                                         model = ImageRequest.Builder(context)
                                             .data(Uri.parse(att.uri))
-                                            .size(480)
+                                            .size(440)
+                                            .crossfade(false)
                                             .build(),
                                         contentDescription = att.displayName,
                                         contentScale = ContentScale.Crop,
@@ -427,16 +510,16 @@ private fun MessageBubble(
                                     )
                                     Box(
                                         modifier = Modifier
-                                            .size(48.dp)
+                                            .size(44.dp)
                                             .clip(CircleShape)
-                                            .background(Color.Black.copy(alpha = 0.55f)),
+                                            .background(Color.Black.copy(alpha = 0.58f)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.PlayArrow,
                                             contentDescription = strings.videoAttachment,
                                             tint = Color.White,
-                                            modifier = Modifier.size(28.dp)
+                                            modifier = Modifier.size(26.dp)
                                         )
                                     }
                                 }
@@ -445,14 +528,15 @@ private fun MessageBubble(
                                 AsyncImage(
                                     model = ImageRequest.Builder(context)
                                         .data(Uri.parse(att.uri))
-                                        .size(640)
+                                        .size(560)
+                                        .crossfade(false)
                                         .build(),
                                     contentDescription = att.displayName,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(190.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(10.dp))
                                         .clickable { onMediaClick(att) }
                                 )
                             }
@@ -462,8 +546,8 @@ private fun MessageBubble(
                     if (msg.shareUrl.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isMine) cs.onPrimary.copy(alpha = 0.14f) else cs.surfaceVariant
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isMine) cs.surface.copy(alpha = 0.12f) else cs.surfaceVariant.copy(alpha = 0.7f)
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(
@@ -501,7 +585,7 @@ private fun MessageBubble(
                             }
                         }
                     } else if (msg.text.isNotBlank()) {
-                        Spacer(Modifier.height(3.dp))
+                        if (showSenderName) Spacer(Modifier.height(2.dp))
                         Text(
                             text = msg.text,
                             style = MaterialTheme.typography.bodyMedium,
@@ -509,11 +593,11 @@ private fun MessageBubble(
                         )
                     }
 
-                    if (msg.timestamp > 0L) {
-                        Spacer(Modifier.height(3.dp))
+                    if (msg.timestamp > 0L && (isLastInGroup || msgReactions.isNotEmpty())) {
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = formatTimeOnly(msg.timestamp, strings.isArabic),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
                             color = subColor,
                             modifier = Modifier.align(Alignment.End)
                         )
@@ -530,7 +614,7 @@ private fun MessageBubble(
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = cs.surfaceVariant,
-                            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.5f))
+                            border = BorderStroke(0.75.dp, cs.outlineVariant)
                         ) {
                             Text(
                                 text = "${r.emoji} ${r.reactor}".trim(),

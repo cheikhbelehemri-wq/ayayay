@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -48,8 +49,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,15 +62,17 @@ import com.example.ui.components.formatCount
 import com.example.ui.components.formatTimestamp
 import com.example.ui.i18n.LocalVaultStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.TabularNumsFeature
 import kotlin.math.abs
 
-private val AvatarGradients = listOf(
-    listOf(Color(0xFF0A6E6D), Color(0xFF149E9A)),
-    listOf(Color(0xFF3E51B5), Color(0xFF6B7DF0)),
-    listOf(Color(0xFFD64F4B), Color(0xFFF08060)),
-    listOf(Color(0xFF7B4397), Color(0xFFDC2430)),
-    listOf(Color(0xFFC6831E), Color(0xFFE6AD43)),
-    listOf(Color(0xFF1B8A56), Color(0xFF42BA82))
+// Muted warm archival avatar tones (no loud rainbow gradients)
+private val ArchivalAvatarTones = listOf(
+    Color(0xFFB45339), // terracotta
+    Color(0xFF4E5D47), // olive
+    Color(0xFF9C7133), // brass
+    Color(0xFF4F5D75), // slate
+    Color(0xFF7E556B), // muted fig
+    Color(0xFF6B5B4E)  // warm umber
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,6 +84,7 @@ fun ThreadsListScreen(
 ) {
     val strings = LocalVaultStrings.current
     val cs = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     var selectedTab by rememberSaveable { mutableStateOf("all") }
     var mediaOnly by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -112,17 +117,20 @@ fun ThreadsListScreen(
         containerColor = cs.background,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background),
                 title = {
                     Column {
                         Text(strings.sectionMessages, fontWeight = FontWeight.Bold)
                         Text(
                             text = "${formatCount(filtered.size)} ${strings.groupThreads}",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
                             fontFamily = JetBrainsMonoFontFamily,
                             color = cs.onSurfaceVariant
                         )
                     }
+                },
+                actions = {
+                    Spacer(Modifier.width(60.dp))
                 }
             )
         }
@@ -132,55 +140,80 @@ fun ThreadsListScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            Surface(color = cs.surface) {
-                Column {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = { Text(strings.searchHint) },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = cs.primary) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            unfocusedBorderColor = cs.outlineVariant,
-                            focusedBorderColor = cs.primary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .testTag("threads_search_input")
-                    )
+            Column(modifier = Modifier.background(cs.background)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text(strings.searchHint) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = cs.primary) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = cs.surface,
+                        unfocusedContainerColor = cs.surface,
+                        unfocusedBorderColor = cs.outlineVariant,
+                        focusedBorderColor = cs.primary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("threads_search_input")
+                )
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        categoryTabs.forEach { (key, label, count) ->
-                            FilterChip(
-                                selected = selectedTab == key,
-                                onClick = { selectedTab = key },
-                                label = { Text(if (count > 0) "$label ($count)" else label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = cs.primaryContainer,
-                                    selectedLabelColor = cs.onPrimaryContainer
-                                ),
-                                modifier = Modifier.testTag("messages_tab_$key")
-                            )
-                        }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    categoryTabs.forEach { (key, label, count) ->
                         FilterChip(
-                            selected = mediaOnly,
-                            onClick = { mediaOnly = !mediaOnly },
-                            label = { Text(strings.mediaOnlyFilter) },
-                            leadingIcon = {
-                                Icon(Icons.Filled.Photo, contentDescription = null, modifier = Modifier.size(16.dp))
+                            selected = selectedTab == key,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedTab = key
                             },
-                            modifier = Modifier.testTag("messages_media_only_chip")
+                            label = { Text(if (count > 0) "$label ($count)" else label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = cs.onSurface,
+                                selectedLabelColor = cs.surface,
+                                containerColor = cs.surface
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selectedTab == key,
+                                borderColor = cs.outlineVariant,
+                                selectedBorderColor = cs.onSurface
+                            ),
+                            modifier = Modifier.testTag("messages_tab_$key")
                         )
                     }
+                    FilterChip(
+                        selected = mediaOnly,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            mediaOnly = !mediaOnly
+                        },
+                        label = { Text(strings.mediaOnlyFilter) },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Photo, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = cs.primaryContainer,
+                            selectedLabelColor = cs.onPrimaryContainer,
+                            containerColor = cs.surface
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = mediaOnly,
+                            borderColor = cs.outlineVariant,
+                            selectedBorderColor = cs.primary
+                        ),
+                        modifier = Modifier.testTag("messages_media_only_chip")
+                    )
                 }
+                HorizontalDivider(thickness = 0.75.dp, color = cs.outlineVariant)
             }
 
             if (filtered.isEmpty()) {
@@ -192,136 +225,138 @@ fun ThreadsListScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(vertical = 4.dp, horizontal = 0.dp)
                 ) {
-                    items(filtered, key = { it.threadId }) { thread ->
+                    itemsIndexed(
+                        items = filtered,
+                        key = { _, item -> item.threadId },
+                        contentType = { _, _ -> "thread_row" }
+                    ) { idx, thread ->
                         val isAi = thread.category == "ai_conversations"
-                        val grad = AvatarGradients[abs(thread.title.hashCode()) % AvatarGradients.size]
-                        Surface(
+                        val tone = ArchivalAvatarTones[abs(thread.title.hashCode()) % ArchivalAvatarTones.size]
+                        val dateText = remember(thread.lastMessageAt, strings.isArabic) {
+                            if (thread.lastMessageAt > 0L) formatTimestamp(thread.lastMessageAt, strings.isArabic, includeTime = false) else ""
+                        }
+
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
                                 .clickable { onOpenThread(thread.threadId) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
                                 .testTag("thread_item_${thread.threadId}"),
-                            color = cs.surface,
-                            shape = RoundedCornerShape(18.dp),
-                            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f))
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(tone.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(Brush.linearGradient(grad)),
-                                    contentAlignment = Alignment.Center
+                                if (isAi) {
+                                    Icon(
+                                        imageVector = Icons.Filled.SmartToy,
+                                        contentDescription = strings.messagesTabAi,
+                                        tint = tone,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else {
+                                    Text(
+                                        text = thread.title.trim().take(1).uppercase().ifBlank { "?" },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = tone,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (isAi) {
-                                        Icon(
-                                            imageVector = Icons.Filled.SmartToy,
-                                            contentDescription = strings.messagesTabAi,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    } else {
+                                    Text(
+                                        text = thread.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (dateText.isNotEmpty()) {
+                                        Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = thread.title.trim().take(1).uppercase().ifBlank { "?" },
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold
+                                            text = dateText,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
+                                            color = cs.onSurfaceVariant
                                         )
                                     }
                                 }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = thread.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (thread.lastMessageAt > 0L) {
-                                            Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = thread.lastMessagePreview.ifBlank { "${thread.messageCount} ${strings.messageCountSuffix}" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(5.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${formatCount(thread.messageCount)} ${strings.messageCountSuffix}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        color = cs.onSurfaceVariant
+                                    )
+                                    if (thread.category != "inbox") {
+                                        val badge = when (thread.category) {
+                                            "ai_conversations" -> strings.messagesTabAi
+                                            "broadcast" -> strings.messagesTabBroadcast
+                                            "message_requests" -> strings.messagesTabRequests
+                                            else -> thread.category
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = cs.primaryContainer
+                                        ) {
                                             Text(
-                                                text = formatTimestamp(thread.lastMessageAt, strings.isArabic, includeTime = false),
+                                                text = badge,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = cs.onSurfaceVariant
+                                                color = cs.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                             )
                                         }
                                     }
-                                    Spacer(Modifier.height(3.dp))
-                                    Text(
-                                        text = thread.lastMessagePreview.ifBlank { "${thread.messageCount} ${strings.messageCountSuffix}" },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = cs.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(Modifier.height(6.dp))
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = cs.surfaceVariant.copy(alpha = 0.8f)
-                                        ) {
-                                            Text(
-                                                text = "${formatCount(thread.messageCount)} ${strings.messageCountSuffix}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                color = cs.onSurface,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                        if (thread.category != "inbox") {
-                                            val badge = when (thread.category) {
-                                                "ai_conversations" -> strings.messagesTabAi
-                                                "broadcast" -> strings.messagesTabBroadcast
-                                                "message_requests" -> strings.messagesTabRequests
-                                                else -> thread.category
-                                            }
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = cs.primaryContainer.copy(alpha = 0.8f)
-                                            ) {
-                                                Text(
-                                                    text = badge,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = cs.onPrimaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                        if (thread.hasAudio) {
-                                            Icon(
-                                                imageVector = Icons.Filled.GraphicEq,
-                                                contentDescription = strings.audioAttachment,
-                                                tint = cs.primary,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                        if (thread.hasMedia) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Photo,
-                                                contentDescription = strings.photoAttachment,
-                                                tint = cs.tertiary,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
+                                    if (thread.hasAudio) {
+                                        Icon(
+                                            imageVector = Icons.Filled.GraphicEq,
+                                            contentDescription = strings.audioAttachment,
+                                            tint = cs.primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                    if (thread.hasMedia) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Photo,
+                                            contentDescription = strings.photoAttachment,
+                                            tint = cs.tertiary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
                                     }
                                 }
                             }
+                        }
+                        if (idx < filtered.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 74.dp, end = 16.dp),
+                                thickness = 0.75.dp,
+                                color = cs.outlineVariant.copy(alpha = 0.75f)
+                            )
                         }
                     }
                 }

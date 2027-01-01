@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,7 +87,7 @@ fun ProfileScreen(
         containerColor = cs.background,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background),
                 title = { Text(strings.sectionProfile, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("profile_back_button")) {
@@ -95,6 +96,9 @@ fun ProfileScreen(
                             contentDescription = strings.backLabel
                         )
                     }
+                },
+                actions = {
+                    Spacer(Modifier.width(60.dp))
                 }
             )
         }
@@ -238,11 +242,15 @@ fun ProfileScreen(
 
             Button(
                 onClick = { openExternalInstagramProfile(context, account.username) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = cs.onSurface,
+                    contentColor = cs.surface
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
                     .testTag("profile_open_ig_button"),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
@@ -250,7 +258,7 @@ fun ProfileScreen(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(strings.openInInstagram)
+                Text(strings.openInInstagram, fontWeight = FontWeight.SemiBold)
             }
 
             Spacer(Modifier.height(16.dp))

@@ -42,11 +42,13 @@ class VaultRepository(
     val extensionlessPhotoCountFlow: Flow<Int> = db.mediaDao().observeExtensionlessPhotoCount()
     val activityCountFlow: Flow<Int> = db.activityDao().observeCount()
     val activityCountsByCategoryFlow: Flow<List<CategoryCount>> = db.activityDao().observeCountsByCategory()
+    val activityLinkCountsByCategoryFlow: Flow<List<CategoryCount>> = db.activityDao().observeLinkCountsByCategory()
     val parseLogFlow: Flow<List<ParseLogEntity>> = db.parseLogDao().observeAll()
     val htmlProcessedCountFlow: Flow<Int> = db.parseLogDao().observeHtmlProcessedCount()
     val htmlErrorCountFlow: Flow<Int> = db.parseLogDao().observeHtmlErrorCount()
     val totalErrorCountFlow: Flow<Int> = db.parseLogDao().observeTotalErrorCount()
     val totalLoggedCountFlow: Flow<Int> = db.parseLogDao().observeTotalLoggedCount()
+    val queueProgressFlow: Flow<Map<String, Int>> = prefs.queueProgressFlow
 
     fun observeThread(threadId: String): Flow<ThreadEntity?> = db.threadDao().observeById(threadId)
     fun observeMessages(threadId: String): Flow<List<MessageEntity>> = db.messageDao().observeByThread(threadId)
@@ -66,6 +68,11 @@ class VaultRepository(
 
     suspend fun getActivitiesPaged(category: String, query: String, limit: Int, offset: Int): List<ActivityEntity> =
         db.activityDao().getPaged(category, query, limit, offset)
+
+    suspend fun getActionableActivities(category: String): List<ActivityEntity> = withContext(Dispatchers.IO) {
+        db.activityDao().getActionableByCategory(category)
+            .distinctBy { it.url.trim() }
+    }
 
     suspend fun globalSearch(rawQuery: String): GlobalSearchResults = withContext(Dispatchers.IO) {
         val q = rawQuery.trim()

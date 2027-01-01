@@ -255,6 +255,12 @@ interface ActivityDao {
     @Query("SELECT category, COUNT(*) as count FROM activities GROUP BY category ORDER BY count DESC")
     suspend fun getCountsByCategory(): List<CategoryCount>
 
+    @Query("SELECT category, COUNT(*) as count FROM activities WHERE url LIKE 'http%' GROUP BY category ORDER BY count DESC")
+    fun observeLinkCountsByCategory(): Flow<List<CategoryCount>>
+
+    @Query("SELECT * FROM activities WHERE category = :category AND url LIKE 'http%' ORDER BY timestamp DESC, id ASC")
+    suspend fun getActionableByCategory(category: String): List<ActivityEntity>
+
     @Query("SELECT * FROM activities WHERE title LIKE '%' || :query || '%' OR subtitle LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%' ORDER BY timestamp DESC LIMIT 100")
     suspend fun search(query: String): List<ActivityEntity>
 

@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -50,10 +49,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -66,28 +65,24 @@ import com.example.data.db.AccountEntity
 import com.example.data.db.MediaTypeCount
 import com.example.data.prefs.VaultSettings
 import com.example.parser.ScanProgress
+import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.IndexingProgressCard
 import com.example.ui.components.formatCount
 import com.example.ui.components.formatTimestamp
 import com.example.ui.i18n.LocalVaultStrings
-import com.example.ui.theme.HeroGradientEndDark
-import com.example.ui.theme.HeroGradientEndLight
-import com.example.ui.theme.HeroGradientMidDark
-import com.example.ui.theme.HeroGradientMidLight
-import com.example.ui.theme.HeroGradientStartDark
-import com.example.ui.theme.HeroGradientStartLight
+import com.example.ui.theme.DarkInvertedOnSurface
+import com.example.ui.theme.DarkInvertedSurface
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LightInvertedOnSurface
+import com.example.ui.theme.LightInvertedSurface
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.StatusErrorRed
 import com.example.ui.theme.StatusErrorRedDark
-import com.example.ui.theme.StatusIndigo
-import com.example.ui.theme.StatusIndigoDark
 import com.example.ui.theme.StatusOkGreen
 import com.example.ui.theme.StatusOkGreenDark
-import com.example.ui.theme.StatusPlum
-import com.example.ui.theme.StatusPlumDark
 import com.example.ui.theme.StatusWarnAmber
 import com.example.ui.theme.StatusWarnAmberDark
+import com.example.ui.theme.TabularNumsFeature
 
 private data class HomeSectionItem(
     val id: String,
@@ -95,7 +90,6 @@ private data class HomeSectionItem(
     val desc: String,
     val count: String,
     val icon: ImageVector,
-    val tint: Color,
     val testTag: String
 )
 
@@ -129,199 +123,208 @@ fun HomeScreen(
     val okColor = if (isDark) StatusOkGreenDark else StatusOkGreen
     val warnColor = if (isDark) StatusWarnAmberDark else StatusWarnAmber
     val errColor = if (isDark) StatusErrorRedDark else StatusErrorRed
-    val indigoColor = if (isDark) StatusIndigoDark else StatusIndigo
-    val plumColor = if (isDark) StatusPlumDark else StatusPlum
 
-    val photoCount = mediaCountsByType.firstOrNull { it.type == "photo" }?.count ?: 0
-    val videoCount = mediaCountsByType.firstOrNull { it.type == "video" }?.count ?: 0
-    val audioCount = mediaCountsByType.firstOrNull { it.type == "audio" }?.count ?: 0
-    val stickerCount = mediaCountsByType.firstOrNull { it.type == "sticker" }?.count ?: 0
+    val invertedBg = if (isDark) DarkInvertedSurface else LightInvertedSurface
+    val invertedFg = if (isDark) DarkInvertedOnSurface else LightInvertedOnSurface
 
-    val secondarySections = listOf(
-        HomeSectionItem(
-            id = "profile",
-            title = strings.sectionProfile,
-            desc = selfAccount?.username?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: strings.sectionProfileDesc,
-            count = if (selfAccount != null) "1" else "—",
-            icon = Icons.Filled.Person,
-            tint = cs.primary,
-            testTag = "home_card_profile"
-        ),
-        HomeSectionItem(
-            id = "followers",
-            title = strings.sectionFollowers,
-            desc = strings.sectionFollowersDesc,
-            count = formatCount(followersCount),
-            icon = Icons.Filled.Group,
-            tint = cs.secondary,
-            testTag = "home_card_followers"
-        ),
-        HomeSectionItem(
-            id = "activity",
-            title = strings.sectionActivity,
-            desc = strings.sectionActivityDesc,
-            count = formatCount(activityCount),
-            icon = Icons.Filled.History,
-            tint = indigoColor,
-            testTag = "home_card_activity"
-        ),
-        HomeSectionItem(
-            id = "saved",
-            title = strings.sectionSaved,
-            desc = strings.sectionSavedDesc,
-            count = formatCount(savedCount),
-            icon = Icons.Filled.Bookmark,
-            tint = cs.tertiary,
-            testTag = "home_card_saved"
-        ),
-        HomeSectionItem(
-            id = "search",
-            title = strings.sectionSearch,
-            desc = strings.sectionSearchDesc,
-            count = "⌕",
-            icon = Icons.Filled.Search,
-            tint = plumColor,
-            testTag = "home_card_search"
-        ),
-        HomeSectionItem(
-            id = "diagnostics",
-            title = strings.sectionDiagnostics,
-            desc = if (totalErrors > 0) "$htmlProcessed HTML • $totalErrors !" else "$htmlProcessed HTML",
-            count = if (settings.totalHtmlFiles > 0) "$htmlProcessed/${settings.totalHtmlFiles}" else "$htmlProcessed",
-            icon = Icons.Filled.MonitorHeart,
-            tint = if (totalErrors > 0) warnColor else okColor,
-            testTag = "home_card_diagnostics"
+    val photoCount = remember(mediaCountsByType) { mediaCountsByType.firstOrNull { it.type == "photo" }?.count ?: 0 }
+    val videoCount = remember(mediaCountsByType) { mediaCountsByType.firstOrNull { it.type == "video" }?.count ?: 0 }
+    val audioCount = remember(mediaCountsByType) { mediaCountsByType.firstOrNull { it.type == "audio" }?.count ?: 0 }
+    val stickerCount = remember(mediaCountsByType) { mediaCountsByType.firstOrNull { it.type == "sticker" }?.count ?: 0 }
+
+    val secondarySections = remember(
+        strings, selfAccount, followersCount, activityCount, savedCount, htmlProcessed, totalErrors, settings.totalHtmlFiles
+    ) {
+        listOf(
+            HomeSectionItem(
+                id = "profile",
+                title = strings.sectionProfile,
+                desc = selfAccount?.username?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: strings.sectionProfileDesc,
+                count = if (selfAccount != null) "01" else "—",
+                icon = Icons.Filled.Person,
+                testTag = "home_card_profile"
+            ),
+            HomeSectionItem(
+                id = "followers",
+                title = strings.sectionFollowers,
+                desc = strings.sectionFollowersDesc,
+                count = formatCount(followersCount),
+                icon = Icons.Filled.Group,
+                testTag = "home_card_followers"
+            ),
+            HomeSectionItem(
+                id = "activity",
+                title = strings.sectionActivity,
+                desc = strings.sectionActivityDesc,
+                count = formatCount(activityCount),
+                icon = Icons.Filled.History,
+                testTag = "home_card_activity"
+            ),
+            HomeSectionItem(
+                id = "saved",
+                title = strings.sectionSaved,
+                desc = strings.sectionSavedDesc,
+                count = formatCount(savedCount),
+                icon = Icons.Filled.Bookmark,
+                testTag = "home_card_saved"
+            ),
+            HomeSectionItem(
+                id = "search",
+                title = strings.sectionSearch,
+                desc = strings.sectionSearchDesc,
+                count = "⌕",
+                icon = Icons.Filled.Search,
+                testTag = "home_card_search"
+            ),
+            HomeSectionItem(
+                id = "diagnostics",
+                title = strings.sectionDiagnostics,
+                desc = if (totalErrors > 0) "$htmlProcessed HTML • $totalErrors !" else "$htmlProcessed HTML",
+                count = if (settings.totalHtmlFiles > 0) "$htmlProcessed/${settings.totalHtmlFiles}" else "$htmlProcessed",
+                icon = Icons.Filled.MonitorHeart,
+                testTag = "home_card_diagnostics"
+            )
         )
-    )
+    }
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 158.dp),
         modifier = modifier
             .fillMaxSize()
             .background(cs.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Atmospheric Hero Vault Card
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        // Editorial Masthead (reserves end slot for floating corner menu button)
+        item(span = { GridItemSpan(maxLineSpan) }, key = "masthead") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .padding(end = 58.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.linearGradient(
-                                colors = if (isDark) {
-                                    listOf(HeroGradientStartDark, HeroGradientMidDark, HeroGradientEndDark)
-                                } else {
-                                    listOf(HeroGradientStartLight, HeroGradientMidLight, HeroGradientEndLight)
-                                }
-                            )
-                        )
-                        .padding(20.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column {
+                    Text(
+                        text = strings.appName,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = cs.surfaceVariant
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color.White.copy(alpha = 0.14f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Lock,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.92f),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = strings.appName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color.White,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                            Row {
-                                IconButton(
-                                    onClick = onReindex,
-                                    enabled = activeProgress == null && (settings.treeUri.isNotBlank() || settings.zipUris.isNotEmpty()),
-                                    modifier = Modifier.testTag("home_reindex_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Refresh,
-                                        contentDescription = strings.reindexButton,
-                                        tint = Color.White.copy(alpha = if (activeProgress == null) 1f else 0.45f)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onNavigateSection("settings") },
-                                    modifier = Modifier.testTag("home_settings_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Settings,
-                                        contentDescription = strings.sectionSettings,
-                                        tint = Color.White
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(10.dp))
-                        val handle = selfAccount?.username?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: strings.offlineBadge
-                        Text(
-                            text = handle,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        val subMeta = buildList {
-                            if (totalLogged > 0) add("${formatCount(totalLogged)} ${strings.totalArchiveLabel}")
-                            if (settings.lastIndexedAt > 0L) add(formatTimestamp(settings.lastIndexedAt, strings.isArabic))
-                        }.joinToString(" • ")
-                        if (subMeta.isNotBlank()) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = null,
+                                tint = cs.primary,
+                                modifier = Modifier.size(11.dp)
+                            )
                             Text(
-                                text = subMeta,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.8f)
+                                text = "100%",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onSurfaceVariant
                             )
                         }
+                    }
+                }
+                IconButton(
+                    onClick = onReindex,
+                    enabled = activeProgress == null && (settings.treeUri.isNotBlank() || settings.zipUris.isNotEmpty()),
+                    modifier = Modifier.testTag("home_reindex_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = strings.reindexButton,
+                        tint = if (activeProgress == null) cs.onSurfaceVariant else cs.outline.copy(alpha = 0.45f)
+                    )
+                }
+            }
+        }
 
-                        Spacer(Modifier.height(16.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            HeroStatTile(
-                                label = strings.sectionMessages,
-                                value = formatCount(messagesCount),
-                                modifier = Modifier.weight(1f)
+        // Inverted Focus Hero Archive Card (deep ink on light paper / parchment on dark charcoal)
+        item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = invertedBg,
+                border = BorderStroke(1.dp, if (isDark) cs.outlineVariant else invertedBg)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    val handle = selfAccount?.username?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: strings.offlineBadge
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = handle,
+                                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = TabularNumsFeature),
+                                fontFamily = if (selfAccount?.username?.isNotBlank() == true) JetBrainsMonoFontFamily else MaterialTheme.typography.headlineSmall.fontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = invertedFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            HeroStatTile(
-                                label = strings.sectionGallery,
-                                value = formatCount(mediaCount),
-                                modifier = Modifier.weight(1f)
-                            )
-                            HeroStatTile(
-                                label = strings.sectionFollowers,
-                                value = formatCount(followersCount),
-                                modifier = Modifier.weight(1f)
-                            )
+                            val subMeta = buildList {
+                                if (totalLogged > 0) add("${formatCount(totalLogged)} ${strings.totalArchiveLabel}")
+                                if (settings.lastIndexedAt > 0L) add(formatTimestamp(settings.lastIndexedAt, strings.isArabic, includeTime = false))
+                            }.joinToString(" · ")
+                            if (subMeta.isNotBlank()) {
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = subMeta,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = invertedFg.copy(alpha = 0.72f)
+                                )
+                            }
                         }
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(cs.primary)
+                        )
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HeroStatTile(
+                            label = strings.sectionMessages,
+                            value = formatCount(messagesCount),
+                            fg = invertedFg,
+                            modifier = Modifier.weight(1f)
+                        )
+                        HeroStatTile(
+                            label = strings.sectionGallery,
+                            value = formatCount(mediaCount),
+                            fg = invertedFg,
+                            modifier = Modifier.weight(1f)
+                        )
+                        HeroStatTile(
+                            label = strings.sectionFollowers,
+                            value = formatCount(followersCount),
+                            fg = invertedFg,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -329,22 +332,22 @@ fun HomeScreen(
 
         // Active / Failed Indexing Progress Card
         if (activeProgress != null) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "progress") {
                 IndexingProgressCard(
                     progress = activeProgress,
                     onCancel = onCancelIndexing
                 )
             }
         } else if (lastWorkState == WorkInfo.State.FAILED) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "failed_banner") {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable { onNavigateSection("diagnostics") },
-                    color = errColor.copy(alpha = 0.14f),
+                    color = errColor.copy(alpha = 0.12f),
                     border = BorderStroke(1.dp, errColor.copy(alpha = 0.35f)),
-                    shape = RoundedCornerShape(18.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
@@ -368,27 +371,28 @@ fun HomeScreen(
         }
 
         // Quick Search Bar
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "quick_search") {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .clickable { onNavigateSection("search") }
                     .testTag("home_quick_search_bar"),
                 color = cs.surface,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, cs.outlineVariant)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Search,
                         contentDescription = strings.sectionSearch,
-                        tint = cs.primary
+                        tint = cs.primary,
+                        modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = strings.globalSearchHint,
@@ -401,11 +405,15 @@ fun HomeScreen(
             }
         }
 
-        // Featured Wide Card 1: Messages
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        // Editorial divider 01
+        item(span = { GridItemSpan(maxLineSpan) }, key = "div_01") {
+            EditorialSectionHeader(index = "01", title = strings.sectionMessages + " · " + strings.sectionGallery)
+        }
+
+        // Featured Bento Card 1: Messages
+        item(span = { GridItemSpan(maxLineSpan) }, key = "feat_messages") {
             FeaturedBentoCard(
                 icon = Icons.Filled.ChatBubble,
-                tint = cs.primary,
                 title = strings.sectionMessages,
                 subtitle = strings.sectionMessagesDesc,
                 primaryStat = formatCount(threadsCount),
@@ -419,11 +427,10 @@ fun HomeScreen(
             )
         }
 
-        // Featured Wide Card 2: Gallery with live type breakdown pills
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        // Featured Bento Card 2: Gallery
+        item(span = { GridItemSpan(maxLineSpan) }, key = "feat_gallery") {
             FeaturedBentoCard(
                 icon = Icons.Filled.PhotoLibrary,
-                tint = cs.tertiary,
                 title = strings.sectionGallery,
                 subtitle = strings.sectionGalleryDesc,
                 primaryStat = formatCount(mediaCount),
@@ -439,29 +446,24 @@ fun HomeScreen(
             )
         }
 
-        // Section Label
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Text(
-                text = strings.quickExploreTitle,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, start = 2.dp)
-            )
+        // Editorial divider 02
+        item(span = { GridItemSpan(maxLineSpan) }, key = "div_02") {
+            EditorialSectionHeader(index = "02", title = strings.quickExploreTitle)
         }
 
-        // Secondary Bento Grid Cards
+        // Secondary Bento Grid Cards (calm unified ink + terracotta accent dot)
         items(secondarySections, key = { it.id }) { item ->
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(126.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .height(122.dp)
+                    .clip(RoundedCornerShape(18.dp))
                     .clickable { onNavigateSection(item.id) }
                     .testTag(item.testTag),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = cs.surface),
-                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.75f))
+                border = BorderStroke(1.dp, cs.outlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -476,21 +478,21 @@ fun HomeScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(item.tint.copy(alpha = 0.14f)),
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(cs.surfaceVariant),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = item.icon,
                                 contentDescription = item.title,
-                                tint = item.tint,
-                                modifier = Modifier.size(20.dp)
+                                tint = if (item.id == "diagnostics" && totalErrors > 0) warnColor else cs.primary,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                         Text(
                             text = item.count,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = TabularNumsFeature),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = cs.onSurface
@@ -519,18 +521,18 @@ fun HomeScreen(
 
         // Bottom Coverage Footer
         if (settings.totalHtmlFiles > 0) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "coverage_footer") {
                 val complete = htmlProcessed >= settings.totalHtmlFiles && htmlErrors == 0
                 val ratio = (htmlProcessed.toFloat() / settings.totalHtmlFiles.toFloat()).coerceIn(0f, 1f)
                 val statusColor = if (complete) okColor else warnColor
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable { onNavigateSection("diagnostics") },
-                    color = statusColor.copy(alpha = 0.1f),
-                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.3f)),
-                    shape = RoundedCornerShape(18.dp)
+                    color = cs.surface,
+                    border = BorderStroke(1.dp, cs.outlineVariant),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(
@@ -541,15 +543,15 @@ fun HomeScreen(
                                 imageVector = if (complete) Icons.Filled.CheckCircle else Icons.Outlined.WarningAmber,
                                 contentDescription = null,
                                 tint = statusColor,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                             Text(
                                 text = if (complete) {
                                     "${strings.coverageMatched} ($htmlProcessed / ${settings.totalHtmlFiles} HTML)"
                                 } else {
-                                    "HTML: $htmlProcessed / ${settings.totalHtmlFiles} • ${strings.sectionDiagnostics}"
+                                    "HTML: $htmlProcessed / ${settings.totalHtmlFiles} · ${strings.sectionDiagnostics}"
                                 },
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TabularNumsFeature),
                                 fontWeight = FontWeight.SemiBold,
                                 color = cs.onSurface,
                                 modifier = Modifier.weight(1f)
@@ -560,17 +562,16 @@ fun HomeScreen(
                             progress = { ratio },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(6.dp)
+                                .height(5.dp)
                                 .clip(RoundedCornerShape(3.dp)),
                             color = statusColor,
-                            trackColor = statusColor.copy(alpha = 0.18f),
+                            trackColor = cs.surfaceVariant,
                             strokeCap = StrokeCap.Round
                         )
                     }
                 }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(8.dp)) }
     }
 }
 
@@ -578,7 +579,6 @@ fun HomeScreen(
 @Composable
 private fun FeaturedBentoCard(
     icon: ImageVector,
-    tint: Color,
     title: String,
     subtitle: String,
     primaryStat: String,
@@ -591,12 +591,13 @@ private fun FeaturedBentoCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .testTag(testTag),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = cs.surface),
-        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.85f))
+        border = BorderStroke(1.dp, cs.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -611,16 +612,16 @@ private fun FeaturedBentoCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(tint.copy(alpha = 0.14f)),
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(cs.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = title,
-                            tint = tint,
-                            modifier = Modifier.size(23.dp)
+                            tint = cs.primary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                     Column {
@@ -642,10 +643,10 @@ private fun FeaturedBentoCard(
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = primaryStat,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = TabularNumsFeature),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
-                        color = tint
+                        color = cs.onSurface
                     )
                     Text(
                         text = primaryStatLabel,
@@ -662,8 +663,8 @@ private fun FeaturedBentoCard(
                 ) {
                     chips.forEach { (chipIcon, label) ->
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = cs.surfaceVariant.copy(alpha = 0.7f)
+                            shape = RoundedCornerShape(8.dp),
+                            color = cs.surfaceVariant.copy(alpha = 0.72f)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -673,12 +674,12 @@ private fun FeaturedBentoCard(
                                 Icon(
                                     imageVector = chipIcon,
                                     contentDescription = null,
-                                    tint = tint,
+                                    tint = cs.primary,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
                                     text = label,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
                                     fontFamily = JetBrainsMonoFontFamily,
                                     color = cs.onSurface
                                 )
@@ -695,13 +696,14 @@ private fun FeaturedBentoCard(
 private fun HeroStatTile(
     label: String,
     value: String,
+    fg: Color,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(15.dp),
-        color = Color.White.copy(alpha = 0.13f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f))
+        shape = RoundedCornerShape(14.dp),
+        color = fg.copy(alpha = 0.08f),
+        border = BorderStroke(0.75.dp, fg.copy(alpha = 0.14f))
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
@@ -709,17 +711,17 @@ private fun HeroStatTile(
         ) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = TabularNumsFeature),
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = fg,
                 maxLines = 1
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.85f),
+                color = fg.copy(alpha = 0.74f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

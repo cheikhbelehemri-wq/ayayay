@@ -70,9 +70,8 @@ import com.example.ui.components.IndexingProgressCard
 import com.example.ui.components.formatCount
 import com.example.ui.components.formatTimestamp
 import com.example.ui.i18n.LocalVaultStrings
-import com.example.ui.theme.HeroGradientEndDark
-import com.example.ui.theme.HeroGradientStartDark
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.TabularNumsFeature
 
 @Composable
 fun WelcomeScreen(
@@ -141,15 +140,7 @@ fun WelcomeScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        cs.primaryContainer.copy(alpha = 0.28f),
-                        cs.background,
-                        cs.background
-                    )
-                )
-            ),
+            .background(cs.background),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -160,7 +151,6 @@ fun WelcomeScreen(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top bar with offline pill + language toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -202,26 +192,28 @@ fun WelcomeScreen(
                         Icon(
                             imageVector = Icons.Filled.Translate,
                             contentDescription = strings.languageLabel,
+                            tint = cs.onSurface,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
                             text = if (strings.isArabic) "EN" else "عربي",
                             style = MaterialTheme.typography.labelMedium,
+                            color = cs.onSurface,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
 
-            // Atmospheric Hero Card with artwork + overlaid brand scrim
+            // Warm editorial photo frame card
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f))
+                shape = RoundedCornerShape(24.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                border = BorderStroke(1.dp, cs.outlineVariant)
             ) {
                 Box(
                     modifier = Modifier
@@ -243,8 +235,8 @@ fun WelcomeScreen(
                                 Brush.verticalGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        HeroGradientStartDark.copy(alpha = 0.35f),
-                                        HeroGradientEndDark.copy(alpha = 0.9f)
+                                        Color(0xFF141210).copy(alpha = 0.32f),
+                                        Color(0xFF141210).copy(alpha = 0.88f)
                                     )
                                 )
                             )
@@ -256,8 +248,8 @@ fun WelcomeScreen(
                             .padding(20.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = cs.primary.copy(alpha = 0.9f)
+                            shape = RoundedCornerShape(6.dp),
+                            color = cs.primary
                         ) {
                             Text(
                                 text = strings.appName,
@@ -272,7 +264,7 @@ fun WelcomeScreen(
                         Text(
                             text = strings.welcomeTitle,
                             style = MaterialTheme.typography.headlineSmall,
-                            color = Color.White,
+                            color = Color(0xFFF6F2EB),
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -291,11 +283,10 @@ fun WelcomeScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            // Privacy lock strip
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = cs.surface,
-                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.8f)),
+                border = BorderStroke(1.dp, cs.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -306,7 +297,7 @@ fun WelcomeScreen(
                     Box(
                         modifier = Modifier
                             .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(cs.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -337,9 +328,10 @@ fun WelcomeScreen(
                 Spacer(Modifier.height(14.dp))
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = cs.surface),
-                    border = BorderStroke(1.dp, cs.outlineVariant)
+                    border = BorderStroke(1.dp, cs.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -355,7 +347,7 @@ fun WelcomeScreen(
                                 )
                                 Text(
                                     text = formatCount(loggedFilesCount),
-                                    style = MaterialTheme.typography.headlineSmall,
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = TabularNumsFeature),
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     color = cs.primary
@@ -403,6 +395,7 @@ fun WelcomeScreen(
                                 OutlinedButton(
                                     onClick = { onReindex(true) },
                                     shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, cs.outlineVariant),
                                     modifier = Modifier
                                         .height(48.dp)
                                         .testTag("welcome_reindex_button")
@@ -421,7 +414,6 @@ fun WelcomeScreen(
 
             Spacer(Modifier.height(20.dp))
 
-            // Primary CTA: Open ZIP file(s) directly
             Button(
                 onClick = { requestNotificationThenPick("zip") },
                 modifier = Modifier
@@ -429,7 +421,11 @@ fun WelcomeScreen(
                     .height(54.dp)
                     .testTag("pick_zip_file_button"),
                 shape = RoundedCornerShape(16.dp),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = cs.onSurface,
+                    contentColor = cs.surface
+                ),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.FolderZip,
@@ -454,7 +450,6 @@ fun WelcomeScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // Secondary CTA: Choose already-extracted folder
             OutlinedButton(
                 onClick = { requestNotificationThenPick("folder") },
                 modifier = Modifier

@@ -127,8 +127,11 @@ fun SettingsScreen(
         containerColor = cs.background,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surface),
-                title = { Text(strings.settingsTitle, fontWeight = FontWeight.Bold) }
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background),
+                title = { Text(strings.settingsTitle, fontWeight = FontWeight.Bold) },
+                actions = {
+                    Spacer(Modifier.width(60.dp))
+                }
             )
         }
     ) { innerPadding ->

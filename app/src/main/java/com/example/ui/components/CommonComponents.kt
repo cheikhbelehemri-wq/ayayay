@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,9 +24,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,6 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -58,11 +63,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.example.parser.ScanProgress
 import com.example.ui.i18n.LocalVaultStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.TabularNumsFeature
 import java.text.DateFormatSymbols
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 fun formatTimestamp(epochMillis: Long, isArabic: Boolean, includeTime: Boolean = true): String {
@@ -133,6 +140,46 @@ fun openExternalUrl(context: Context, url: String) {
     }
 }
 
+/**
+ * Editorial numbered section divider (e.g. "01 · استكشف الأرشيف ─────────").
+ */
+@Composable
+fun EditorialSectionHeader(
+    index: String,
+    title: String,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = index,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.Bold,
+            color = cs.primary
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            thickness = 0.75.dp,
+            color = cs.outlineVariant
+        )
+    }
+}
+
 @Composable
 fun IndexingProgressCard(
     progress: ScanProgress,
@@ -164,14 +211,16 @@ fun IndexingProgressCard(
     val animatedFraction by animateFloatAsState(targetValue = rawFraction ?: 0f, label = "indexProgress")
     val percentText = rawFraction?.let { "${(it * 100).toInt()}%" }
 
-    val containerColor = if (isError) cs.errorContainer else cs.primaryContainer
-    val contentColor = if (isError) cs.onErrorContainer else cs.onPrimaryContainer
+    val containerColor = if (isError) cs.errorContainer else cs.surface
+    val contentColor = if (isError) cs.onErrorContainer else cs.onSurface
+    val borderColor = if (isError) cs.error.copy(alpha = 0.4f) else cs.outlineVariant
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(1.dp, contentColor.copy(alpha = 0.14f))
+        border = BorderStroke(1.dp, borderColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -205,15 +254,15 @@ fun IndexingProgressCard(
                             )
                             if (percentText != null && !isError) {
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = contentColor.copy(alpha = 0.14f)
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = cs.primaryContainer
                                 ) {
                                     Text(
                                         text = percentText,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontWeight = FontWeight.Bold,
-                                        color = contentColor,
+                                        color = cs.onPrimaryContainer,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
@@ -225,7 +274,7 @@ fun IndexingProgressCard(
                                 text = progress.currentFile,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = JetBrainsMonoFontFamily,
-                                color = contentColor.copy(alpha = 0.8f),
+                                color = contentColor.copy(alpha = 0.72f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -256,20 +305,20 @@ fun IndexingProgressCard(
                         progress = { animatedFraction },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp)),
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
                         color = cs.primary,
-                        trackColor = contentColor.copy(alpha = 0.16f),
+                        trackColor = cs.surfaceVariant,
                         strokeCap = StrokeCap.Round
                     )
                 } else {
                     LinearProgressIndicator(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp)),
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
                         color = cs.primary,
-                        trackColor = contentColor.copy(alpha = 0.16f),
+                        trackColor = cs.surfaceVariant,
                         strokeCap = StrokeCap.Round
                     )
                 }
@@ -312,13 +361,13 @@ fun IndexingProgressCard(
 @Composable
 private fun ProgressPill(
     text: String,
-    color: androidx.compose.ui.graphics.Color
+    color: Color
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
         fontFamily = JetBrainsMonoFontFamily,
-        color = color.copy(alpha = 0.9f),
+        color = color.copy(alpha = 0.85f),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
@@ -331,6 +380,7 @@ fun EmptyStateView(
     subtitle: String = "",
     modifier: Modifier = Modifier
 ) {
+    val cs = MaterialTheme.colorScheme
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -339,17 +389,17 @@ fun EmptyStateView(
         verticalArrangement = Arrangement.Center
     ) {
         Surface(
-            modifier = Modifier.size(72.dp),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            modifier = Modifier.size(68.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = cs.surface,
+            border = BorderStroke(1.dp, cs.outlineVariant)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(34.dp)
+                    tint = cs.primary,
+                    modifier = Modifier.size(30.dp)
                 )
             }
         }
@@ -357,8 +407,8 @@ fun EmptyStateView(
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold,
+            color = cs.onSurface,
             textAlign = TextAlign.Center
         )
         if (subtitle.isNotBlank()) {
@@ -366,8 +416,46 @@ fun EmptyStateView(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = cs.onSurfaceVariant,
                 textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+/**
+ * Minimal deterministic waveform bar visualization — zero decoder overhead and zero draw-time allocations.
+ */
+@Composable
+private fun StaticWaveformBars(
+    seed: Int,
+    progress: Float,
+    activeColor: Color,
+    inactiveColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val heights = remember(seed) {
+        val base = abs(seed)
+        FloatArray(28) { i ->
+            val v = ((base * 31 + i * 17 + (i % 5) * 23) % 100) / 100f
+            0.22f + v * 0.78f
+        }
+    }
+    Canvas(modifier = modifier) {
+        val count = heights.size
+        val step = size.width / count
+        val barWidth = (step * 0.54f).coerceAtLeast(2f)
+        val centerY = size.height / 2f
+        val activeLimit = (progress.coerceIn(0f, 1f) * count)
+        for (i in 0 until count) {
+            val barHeight = (heights[i] * size.height).coerceAtLeast(4f)
+            val x = i * step + (step - barWidth) / 2f
+            val y = centerY - barHeight / 2f
+            drawRoundRect(
+                color = if (i < activeLimit) activeColor else inactiveColor,
+                topLeft = Offset(x, y),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
             )
         }
     }
@@ -383,6 +471,7 @@ fun InlineAudioPlayer(
 ) {
     val context = LocalContext.current
     val strings = LocalVaultStrings.current
+    val cs = MaterialTheme.colorScheme
     var isPlaying by remember(uriString) { mutableStateOf(false) }
     var positionMs by remember(uriString) { mutableLongStateOf(0L) }
     var durationMs by remember(uriString) { mutableLongStateOf(0L) }
@@ -417,25 +506,15 @@ fun InlineAudioPlayer(
         while (isPlaying) {
             positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
-            delay(250L)
+            delay(180L)
         }
     }
 
-    val containerColor = if (isMine) {
-        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
-    } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-    }
-    val contentColor = if (isMine) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val accentColor = if (isMine) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.primary
-    }
+    val containerColor = if (isMine) cs.onPrimary.copy(alpha = 0.14f) else cs.surfaceVariant.copy(alpha = 0.7f)
+    val contentColor = if (isMine) cs.onPrimary else cs.onSurface
+    val accentColor = if (isMine) cs.onPrimary else cs.primary
+    val inactiveBarColor = if (isMine) cs.onPrimary.copy(alpha = 0.34f) else cs.outline.copy(alpha = 0.45f)
+    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -443,7 +522,7 @@ fun InlineAudioPlayer(
         color = containerColor
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
@@ -452,17 +531,13 @@ fun InlineAudioPlayer(
                         exoPlayer.prepare()
                         playerInitialized = true
                     }
-                    if (exoPlayer.isPlaying) {
-                        exoPlayer.pause()
-                    } else {
-                        exoPlayer.play()
-                    }
+                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                 },
                 modifier = Modifier.testTag("audio_play_toggle")
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = accentColor.copy(alpha = if (isMine) 0.22f else 0.16f),
+                    color = accentColor.copy(alpha = if (isMine) 0.22f else 0.14f),
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -475,50 +550,41 @@ fun InlineAudioPlayer(
                     }
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.GraphicEq,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = label.ifBlank { strings.audioAttachment },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = contentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(Modifier.height(5.dp))
-                val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-                LinearProgressIndicator(
-                    progress = { progress },
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 6.dp)
+            ) {
+                StaticWaveformBars(
+                    seed = uriString.hashCode(),
+                    progress = progress,
+                    activeColor = accentColor,
+                    inactiveColor = inactiveBarColor,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = accentColor,
-                    trackColor = contentColor.copy(alpha = 0.18f),
-                    strokeCap = StrokeCap.Round
+                        .height(24.dp)
                 )
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (durationMs > 0L) "${formatDurationMs(positionMs)} / ${formatDurationMs(durationMs)}" else strings.audioAttachment,
-                        style = MaterialTheme.typography.labelSmall,
+                        text = if (durationMs > 0L) {
+                            "${formatDurationMs(positionMs)} / ${formatDurationMs(durationMs)}"
+                        } else {
+                            label.ifBlank { strings.audioAttachment }
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularNumsFeature),
                         fontFamily = JetBrainsMonoFontFamily,
-                        color = contentColor.copy(alpha = 0.78f)
+                        color = contentColor.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (isExtensionless) {
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = strings.extensionlessAudioBadge,
                             style = MaterialTheme.typography.labelSmall,

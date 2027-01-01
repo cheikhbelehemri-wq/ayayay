@@ -88,12 +88,15 @@ fun SearchScreen(
         containerColor = cs.background,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.surface),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = cs.background),
                 title = { Text(strings.globalSearchTitle, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("search_back_button")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
                     }
+                },
+                actions = {
+                    Spacer(Modifier.width(60.dp))
                 }
             )
         }
@@ -103,7 +106,7 @@ fun SearchScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            Surface(color = cs.surface) {
+            Surface(color = cs.background) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = onQueryChange,
@@ -117,14 +120,16 @@ fun SearchScreen(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = cs.surface,
+                        unfocusedContainerColor = cs.surface,
                         unfocusedBorderColor = cs.outlineVariant,
                         focusedBorderColor = cs.primary
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
                         .testTag("global_search_input")
                 )
             }

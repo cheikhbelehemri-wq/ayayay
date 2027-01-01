@@ -18,18 +18,18 @@ import com.example.ui.i18n.stringsFor
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
 private val DarkColorScheme = darkColorScheme(
-    primary = DarkTealPrimary,
-    onPrimary = DarkTealOnPrimary,
-    primaryContainer = DarkTealContainer,
-    onPrimaryContainer = DarkTealOnContainer,
-    secondary = DarkCoralSecondary,
-    onSecondary = DarkCoralOnSecondary,
-    secondaryContainer = DarkCoralContainer,
-    onSecondaryContainer = DarkCoralOnContainer,
-    tertiary = DarkAmberTertiary,
-    onTertiary = DarkAmberOnTertiary,
-    tertiaryContainer = DarkAmberContainer,
-    onTertiaryContainer = DarkAmberOnContainer,
+    primary = DarkTerracottaPrimary,
+    onPrimary = DarkTerracottaOnPrimary,
+    primaryContainer = DarkTerracottaContainer,
+    onPrimaryContainer = DarkTerracottaOnContainer,
+    secondary = DarkOliveSecondary,
+    onSecondary = DarkOliveOnSecondary,
+    secondaryContainer = DarkOliveContainer,
+    onSecondaryContainer = DarkOliveOnContainer,
+    tertiary = DarkBrassTertiary,
+    onTertiary = DarkBrassOnTertiary,
+    tertiaryContainer = DarkBrassContainer,
+    onTertiaryContainer = DarkBrassOnContainer,
     background = DarkBackground,
     onBackground = DarkOnSurface,
     surface = DarkSurface,
@@ -44,18 +44,18 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = VaultTealPrimary,
-    onPrimary = VaultTealOnPrimary,
-    primaryContainer = VaultTealContainer,
-    onPrimaryContainer = VaultTealOnContainer,
-    secondary = VaultCoralSecondary,
-    onSecondary = VaultCoralOnSecondary,
-    secondaryContainer = VaultCoralContainer,
-    onSecondaryContainer = VaultCoralOnContainer,
-    tertiary = VaultAmberTertiary,
-    onTertiary = VaultAmberOnTertiary,
-    tertiaryContainer = VaultAmberContainer,
-    onTertiaryContainer = VaultAmberOnContainer,
+    primary = VaultTerracottaPrimary,
+    onPrimary = VaultTerracottaOnPrimary,
+    primaryContainer = VaultTerracottaContainer,
+    onPrimaryContainer = VaultTerracottaOnContainer,
+    secondary = VaultOliveSecondary,
+    onSecondary = VaultOliveOnSecondary,
+    secondaryContainer = VaultOliveContainer,
+    onSecondaryContainer = VaultOliveOnContainer,
+    tertiary = VaultBrassTertiary,
+    onTertiary = VaultBrassOnTertiary,
+    tertiaryContainer = VaultBrassContainer,
+    onTertiaryContainer = VaultBrassOnContainer,
     background = LightBackground,
     onBackground = LightOnSurface,
     surface = LightSurface,
@@ -70,10 +70,10 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val VaultShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable
