@@ -107,7 +107,7 @@ class ExportIndexWorker(
             if (existing == null) {
                 val ch = NotificationChannel(
                     CHANNEL_ID,
-                    "InstInfo Indexing",
+                    "InstaVault Indexing",
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
                     description = "Shows progress while indexing your local Instagram export"
@@ -139,16 +139,16 @@ class ExportIndexWorker(
         }
 
         val title = when (progress.phase) {
-            "zip_reading" -> "InstInfo • ZIP"
-            "messages" -> "InstInfo • Chats"
-            "media" -> "InstInfo • Media"
-            else -> "InstInfo"
+            "zip_reading" -> "InstaVault \u2022 ZIP"
+            "messages" -> "InstaVault \u2022 Chats"
+            "media" -> "InstaVault \u2022 Media"
+            else -> "InstaVault"
         }
         val text = buildString {
-            if (percent >= 0) append("$percent% • ")
+            if (percent >= 0) append("$percent% \u2022 ")
             append("${progress.totalDiscovered} files")
-            if (progress.htmlTotal > 0) append(" • HTML ${progress.htmlProcessed}/${progress.htmlTotal}")
-            if (progress.mediaCount > 0) append(" • ${progress.mediaCount} media")
+            if (progress.htmlTotal > 0) append(" \u2022 HTML ${progress.htmlProcessed}/${progress.htmlTotal}")
+            if (progress.mediaCount > 0) append(" \u2022 ${progress.mediaCount} media")
         }
 
         val notif = NotificationCompat.Builder(applicationContext, CHANNEL_ID)

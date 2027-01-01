@@ -93,10 +93,17 @@ class VaultRepository(
     suspend fun updateMyNamesAndReapply(names: Set<String>) = withContext(Dispatchers.IO) {
         val clean = names.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         prefs.setMyNames(clean)
-        if (clean.isEmpty()) {
+        // Always include the account username / display name from the parsed profile.
+        val self = db.accountDao().getSelfAccount()
+        val effective = buildSet {
+            addAll(clean)
+            self?.username?.takeIf { it.isNotBlank() && !it.equals("account", ignoreCase = true) }?.let { add(it) }
+            self?.displayName?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+        if (effective.isEmpty()) {
             db.messageDao().reapplyMineDefault()
         } else {
-            db.messageDao().reapplyMineWithCustomNames(clean.toList())
+            db.messageDao().reapplyMineWithCustomNames(effective)
         }
     }
 
@@ -125,7 +132,7 @@ class VaultRepository(
             val extlessPhotos = db.mediaDao().getExtensionlessPhotoCount()
 
             val root = JSONObject().apply {
-                put("app", "InstInfo")
+                put("app", "InstaVault")
                 put("generatedAt", System.currentTimeMillis())
                 put("lastIndexedAt", settings.lastIndexedAt)
                 put("isIndexComplete", settings.isIndexComplete)
@@ -187,7 +194,7 @@ class VaultRepository(
             val mediaCounts = db.mediaDao().getCountsByType()
 
             val root = JSONObject().apply {
-                put("app", "InstInfo")
+                put("app", "InstaVault")
                 put("exportedAt", System.currentTimeMillis())
                 put("lastIndexedAt", settings.lastIndexedAt)
                 if (self != null) {
