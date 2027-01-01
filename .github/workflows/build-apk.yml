@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - master
+      - fix/report-items
   workflow_dispatch:
 
 permissions:
@@ -12,7 +13,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build Debug APK
+    name: Test and Build Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -28,27 +29,38 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Ensure debug.keystore exists
+      # Stable signing key:
+      #   1) GitHub secret DEBUG_KEYSTORE_BASE64 (base64 of debug.keystore) -> same key on every run,
+      #      so a new APK installs as an update over the old one.
+      #   2) debug.keystore.base64 file if committed.
+      #   3) Otherwise a temporary key is generated (works, but APKs will NOT update each other).
+      - name: Restore stable debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
-              echo "Restoring debug.keystore from debug.keystore.base64..."
-              tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
-            else
-              echo "Generating debug.keystore with keytool..."
-              keytool -genkeypair -v \
-                -keystore debug.keystore \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-            fi
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "Restoring debug.keystore from DEBUG_KEYSTORE_BASE64 secret..."
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+          elif [ -f debug.keystore.base64 ]; then
+            echo "Restoring debug.keystore from debug.keystore.base64..."
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            echo "::warning::No stable debug keystore configured. Generating a temporary one. Add a DEBUG_KEYSTORE_BASE64 secret so APKs can update each other."
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           else
             echo "debug.keystore already exists."
           fi
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build Debug APK
         run: |
