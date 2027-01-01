@@ -132,7 +132,7 @@ class VaultRepository(
             val extlessPhotos = db.mediaDao().getExtensionlessPhotoCount()
 
             val root = JSONObject().apply {
-                put("app", "InstaVault")
+                put("app", "InstInfo")
                 put("generatedAt", System.currentTimeMillis())
                 put("lastIndexedAt", settings.lastIndexedAt)
                 put("isIndexComplete", settings.isIndexComplete)
@@ -194,7 +194,7 @@ class VaultRepository(
             val mediaCounts = db.mediaDao().getCountsByType()
 
             val root = JSONObject().apply {
-                put("app", "InstaVault")
+                put("app", "InstInfo")
                 put("exportedAt", System.currentTimeMillis())
                 put("lastIndexedAt", settings.lastIndexedAt)
                 if (self != null) {
