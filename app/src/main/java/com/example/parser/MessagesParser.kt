@@ -9,7 +9,7 @@ import org.jsoup.Jsoup
  * Parses Instagram message_*.html / replies_*.html files with streaming block parsing.
  * Handles:
  * - Verbatim sender names from <h2> (e.g. ✖️, Alaa •_ Boudjamaa)
- * - Ownership rule: custom myNames -> mine; matches <h1> -> counterpart; else mine
+ * - Ownership rule: known own names -> mine; thread title -> counterpart; unknown sender -> NOT me
  * - Arabic dates with Hindi digits & bidi marks
  * - Reactions inside <ul class="_a6-q"><li><span>❤Name</span></li></ul>
  * - System lines ("Liked a message", "Reacted 😂 to your message", "لقد أرسلتَ مرفقًا.", etc.)
@@ -263,9 +263,15 @@ object MessagesParser {
         val normSender = TextEncodingUtils.normalizeForCompare(sender)
         val normTitle = TextEncodingUtils.normalizeForCompare(threadTitle)
         if (normSender.isEmpty()) return false
+        // 1) Explicit own names (account username, display name, custom "my names" list)
         if (normalizedMyNames.contains(normSender)) return true
+        // 2) The thread title is the counterpart, never me
         if (normTitle.isNotEmpty() && normSender == normTitle) return false
-        // Default rule requested: if h2 != h1 title, treat as account owner ("me")
+        // 3) When we know our own names, any unknown sender is NOT me.
+        //    This keeps group chats correct: other participants are not attributed to me.
+        if (normalizedMyNames.isNotEmpty()) return false
+        // 4) Legacy fallback ONLY when no own name is known at all (no profile, no custom names):
+        //    in 1:1 chats the other side equals the thread title, so the rest is treated as me.
         return true
     }
 

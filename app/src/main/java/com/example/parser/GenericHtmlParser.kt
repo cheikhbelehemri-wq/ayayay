@@ -7,10 +7,12 @@ import org.jsoup.Jsoup
 
 /**
  * Fallback parser for any HTML page that does not use standard `div._a6-g` blocks.
- * Ensures zero HTML files are silently dropped. Reads up to 2MB safely.
+ * Ensures zero HTML files are silently dropped. Reads up to 16MB safely.
  */
 object GenericHtmlParser {
-    private const val MAX_FALLBACK_BYTES = 2 * 1024 * 1024
+    private const val MAX_FALLBACK_BYTES = 16 * 1024 * 1024
+    private const val MAX_TABLE_ROWS = 20_000
+    private const val MAX_TEXT_ITEMS = 20_000
 
     fun parseFallback(
         inputStream: InputStream,
@@ -34,7 +36,7 @@ object GenericHtmlParser {
         // Prefer table rows
         val rows = doc.select("tr")
         if (rows.isNotEmpty()) {
-            for (tr in rows.take(500)) {
+            for (tr in rows.take(MAX_TABLE_ROWS)) {
                 val cells = tr.select("td, th").map { TextEncodingUtils.cleanText(it.text()) }
                     .filter { it.isNotBlank() }
                 if (cells.isEmpty()) continue
@@ -67,7 +69,7 @@ object GenericHtmlParser {
 
         // Otherwise list items / links / paragraphs
         val items = doc.select("li, p")
-        for (el in items.take(400)) {
+        for (el in items.take(MAX_TEXT_ITEMS)) {
             val text = TextEncodingUtils.cleanText(el.text())
             if (text.length < 2) continue
             val url = el.selectFirst("a[href]")?.attr("href").orEmpty()

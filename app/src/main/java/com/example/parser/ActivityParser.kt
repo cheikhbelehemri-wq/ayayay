@@ -105,7 +105,10 @@ object ActivityParser {
                 if (h.isNotBlank()) pageHeading = h
             }
         ) { blockHtml, _ ->
+            // If the structured parser cannot read this block, fall back to generic extraction
+            // for THAT block, so nothing is lost even when other blocks were parsed fine.
             val entity = parseBlock(blockHtml, relativePath, category, pageHeading)
+                ?: parseBlockFallback(blockHtml, relativePath, category, pageHeading)
             if (entity != null) {
                 activities.add(entity)
                 total++
@@ -138,7 +141,7 @@ object ActivityParser {
             onGenericBatch(genericRows.toList())
         }
 
-        // Fallback if the HTML had no _a6-g blocks at all (handled separately by GenericHtmlParser in ExportScanner)
+        // Fallback if the HTML had no _a6-g blocks at all (handled separately by GenericHtmlParser in the scanners)
         return if (result.blockCount == 0 && total == 0) 0 else total
     }
 
@@ -208,15 +211,62 @@ object ActivityParser {
         if (title.isBlank()) return null
 
         val subtitleParts = when {
-            tablePairs.isNotEmpty() -> tablePairs.drop(if (h2Text.isBlank()) 1 else 0).take(5)
-            else -> cleanLeaf.filter { it != title }.take(4)
+            tablePairs.isNotEmpty() -> tablePairs.drop(if (h2Text.isBlank()) 1 else 0).take(10)
+            else -> cleanLeaf.filter { it != title }.take(8)
         }
-        val subtitle = subtitleParts.joinToString(" • ").take(400)
+        val subtitle = subtitleParts.joinToString(" • ").take(800)
 
         return ActivityEntity(
             category = category,
             title = title.ifBlank { pageHeading },
             subtitle = subtitle,
+            url = url,
+            sourceFile = sourceFile,
+            timestamp = timestamp
+        )
+    }
+
+    /**
+     * Generic extraction from one `_a6-g` block: table rows, list items or plain text.
+     * Used when [parseBlock] returned null, so partially understood pages keep all rows.
+     */
+    fun parseBlockFallback(
+        blockHtml: String,
+        sourceFile: String,
+        category: String,
+        pageHeading: String
+    ): ActivityEntity? {
+        val doc = Jsoup.parseBodyFragment(blockHtml)
+        val url = doc.selectFirst("a[href]")?.attr("href").orEmpty().trim()
+        val timeText = doc.selectFirst("div._a6-o")?.text()
+        var timestamp = ArabicDateParser.parseToEpochMillis(timeText)
+
+        val pieces = mutableListOf<String>()
+        doc.select("tr").forEach { tr ->
+            val cells = tr.select("td, th").map { TextEncodingUtils.cleanText(it.text()) }
+                .filter { it.isNotBlank() }
+            if (cells.isNotEmpty()) pieces.add(cells.joinToString(": "))
+        }
+        if (pieces.isEmpty()) {
+            doc.select("li, p").forEach { el ->
+                val t = TextEncodingUtils.cleanText(el.text())
+                if (t.isNotBlank()) pieces.add(t)
+            }
+        }
+        if (pieces.isEmpty()) {
+            val t = TextEncodingUtils.cleanText(doc.text())
+            if (t.isNotBlank()) pieces.add(t)
+        }
+        if (pieces.isEmpty()) return null
+        if (timestamp == 0L) {
+            timestamp = pieces.asReversed().firstNotNullOfOrNull { p ->
+                ArabicDateParser.parseToEpochMillis(p).takeIf { it > 0L }
+            } ?: 0L
+        }
+        return ActivityEntity(
+            category = category,
+            title = pieces.first().take(180),
+            subtitle = pieces.drop(1).joinToString(" • ").take(800).ifBlank { pageHeading },
             url = url,
             sourceFile = sourceFile,
             timestamp = timestamp

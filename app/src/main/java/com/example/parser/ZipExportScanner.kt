@@ -3,8 +3,10 @@ package com.example.parser
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.room.withTransaction
 import com.example.data.db.InstaVaultDatabase
 import com.example.data.db.MediaEntity
+import com.example.data.db.MediaMessageLink
 import com.example.data.db.ParseLogEntity
 import com.example.data.db.ReactionEntity
 import com.example.data.db.ThreadEntity
@@ -16,8 +18,6 @@ import java.io.FileOutputStream
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.nio.charset.Charset
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipInputStream
 
@@ -48,28 +48,37 @@ class ZipExportScanner(
         val settings = prefs.getSettings()
         val myNames = settings.myNames
 
-        if (fullReindex) {
-            clearVaultData()
-        }
-
         val freeBytes = runCatching {
             android.os.StatFs(context.filesDir.absolutePath).availableBytes
         }.getOrDefault(Long.MAX_VALUE)
         val totalZipBytes = zipUris.sumOf { queryFileSize(it) }
-        if (totalZipBytes > 0L && freeBytes < (totalZipBytes * 0.4).toLong().coerceAtLeast(150L * 1024L * 1024L)) {
-            val errResult = ScanProgress(
-                phase = "error",
-                currentFile = "Low storage space",
-                totalDiscovered = 0,
-                htmlTotal = 0,
-                htmlProcessed = 0,
-                mediaCount = 0,
-                errorCount = 1,
-                bytesRead = 0L,
-                bytesTotal = totalZipBytes
-            )
-            onProgress(errResult)
-            return errResult
+
+        // IMPORTANT: check free space BEFORE deleting anything, so an existing index is never lost.
+        // ZIP media is extracted 1:1 into app storage, so we need roughly 1.3x the ZIP size
+        // (extracted media + temporary message HTML + safety margin).
+        if (totalZipBytes > 0L) {
+            val requiredBytes = (totalZipBytes * 1.3).toLong() + (64L * 1024L * 1024L)
+            if (freeBytes < requiredBytes) {
+                val needMb = requiredBytes / (1024L * 1024L)
+                val freeMb = freeBytes / (1024L * 1024L)
+                val errResult = ScanProgress(
+                    phase = "error",
+                    currentFile = "Not enough storage: need about $needMb MB free, only $freeMb MB available. Nothing was deleted.",
+                    totalDiscovered = 0,
+                    htmlTotal = 0,
+                    htmlProcessed = 0,
+                    mediaCount = 0,
+                    errorCount = 1,
+                    bytesRead = 0L,
+                    bytesTotal = totalZipBytes
+                )
+                onProgress(errResult)
+                return errResult
+            }
+        }
+
+        if (fullReindex) {
+            clearVaultData()
         }
 
         mediaRootDir.mkdirs()
@@ -265,6 +274,7 @@ class ZipExportScanner(
                                     when {
                                         followerKind != null -> {
                                             category = "followers_$followerKind"
+                                            db.followerDao().deleteByKind(followerKind)
                                             extractedCount = FollowersParser.parseStream(
                                                 inputStream = nonClosing,
                                                 kind = followerKind,
@@ -300,7 +310,7 @@ class ZipExportScanner(
                                             db.activityDao().deleteBySourceFile(relPath)
                                             db.genericRowDao().deleteBySourceFile(relPath)
 
-                                            val teeStream = TeeCappedInputStream(nonClosing, 2 * 1024 * 1024)
+                                            val teeStream = TeeCappedInputStream(nonClosing, 16 * 1024 * 1024)
                                             var parsedCount = ActivityParser.parseStream(
                                                 inputStream = teeStream,
                                                 relativePath = relPath,
@@ -344,15 +354,25 @@ class ZipExportScanner(
                                 )
                             }
                         } else {
-                            // Extract candidate media files (including 104 extensionless photos & 40 extensionless audio!)
+                            // Extract candidate media files (including extensionless photos & audio)
                             val preMeta = MediaClassifier.classify(relPath, fileName, entryModified, sizeBytes = declaredSize)
                             if (preMeta != null) {
                                 val outFile = safeChildFile(mediaRootDir, relPath)
                                 if (outFile != null) {
                                     outFile.parentFile?.mkdirs()
                                     val copiedBytes = try {
-                                        FileOutputStream(outFile).use { out ->
-                                            nonClosing.copyTo(out, 32 * 1024)
+                                        // Do not copy twice: when the exact file is already extracted (resume / re-index),
+                                        // drain the ZIP entry without rewriting the file to disk.
+                                        if (!fullReindex && outFile.isFile && declaredSize > 0L && outFile.length() == declaredSize) {
+                                            val drain = ByteArray(32 * 1024)
+                                            while (nonClosing.read(drain) >= 0) {
+                                                // Drain this ZIP entry without rewriting the already extracted file.
+                                            }
+                                            outFile.length()
+                                        } else {
+                                            FileOutputStream(outFile).use { out ->
+                                                nonClosing.copyTo(out, 32 * 1024)
+                                            }
                                         }
                                     } catch (e: Exception) {
                                         errorCount++
@@ -479,6 +499,14 @@ class ZipExportScanner(
             // Build O(1) in-memory media path lookup ONCE before parsing messages (huge speedup + zero collisions!)
             val mediaResolver = MediaLinkResolver(db.mediaDao().getAllPathIds())
 
+            // Own names = custom names + account username/display name parsed from the profile files.
+            val selfAccount = db.accountDao().getSelfAccount()
+            val effectiveMyNames: Set<String> = buildSet {
+                addAll(myNames)
+                selfAccount?.username?.takeIf { it.isNotBlank() && !it.equals("account", ignoreCase = true) }?.let { add(it) }
+                selfAccount?.displayName?.takeIf { it.isNotBlank() }?.let { add(it) }
+            }
+
             // Phase 2: Parse all buffered message threads (including ai_conversations) chronologically
             for ((threadId, fileList) in threadEntries) {
                 if (isCancelled()) break
@@ -511,7 +539,7 @@ class ZipExportScanner(
                                 threadId = threadId,
                                 fileOrder = mf.fileOrder,
                                 fallbackTitle = threadTitle,
-                                myNames = myNames,
+                                myNames = effectiveMyNames,
                                 isCancelled = isCancelled
                             )
                         }
@@ -522,28 +550,33 @@ class ZipExportScanner(
                         val msgList = parsedFile.messagesOldestFirst
                         count = msgList.size
                         for (chunk in msgList.chunked(250)) {
-                            val ids = db.messageDao().insertAll(chunk.map { it.entity })
-                            val reactionBatch = mutableListOf<ReactionEntity>()
-                            chunk.forEachIndexed { idx, parsed ->
-                                val msgId = ids[idx]
-                                distinctSenders.add(parsed.entity.sender)
-                                if (parsed.entity.timestamp >= lastTimestamp) {
-                                    lastTimestamp = parsed.entity.timestamp
-                                    lastPreview = when {
-                                        parsed.entity.text.isNotBlank() -> parsed.entity.text.take(120)
-                                        parsed.mediaRefs.isNotEmpty() -> "📎 ${parsed.mediaRefs.size}"
-                                        parsed.entity.shareUrl.isNotBlank() -> "🔗 ${parsed.entity.shareCaption.ifBlank { parsed.entity.shareUrl }.take(80)}"
-                                        else -> ""
+                            // One transaction per chunk: message rows + reactions + media links together.
+                            db.withTransaction {
+                                val ids = db.messageDao().insertAll(chunk.map { it.entity })
+                                val reactionBatch = mutableListOf<ReactionEntity>()
+                                val linkBatch = ArrayList<MediaMessageLink>()
+                                chunk.forEachIndexed { idx, parsed ->
+                                    val msgId = ids[idx]
+                                    distinctSenders.add(parsed.entity.sender)
+                                    if (parsed.entity.timestamp >= lastTimestamp) {
+                                        lastTimestamp = parsed.entity.timestamp
+                                        lastPreview = when {
+                                            parsed.entity.text.isNotBlank() -> parsed.entity.text.take(120)
+                                            parsed.mediaRefs.isNotEmpty() -> "\uD83D\uDCCE ${parsed.mediaRefs.size}"
+                                            parsed.entity.shareUrl.isNotBlank() -> "\uD83D\uDD17 ${parsed.entity.shareCaption.ifBlank { parsed.entity.shareUrl }.take(80)}"
+                                            else -> ""
+                                        }
+                                    }
+                                    parsed.reactions.forEach { reactionBatch.add(it.copy(messageId = msgId)) }
+                                    parsed.mediaRefs.forEach { ref ->
+                                        mediaResolver.resolve(ref, firstMeta.folderPath)?.let { mediaId ->
+                                            linkBatch.add(MediaMessageLink(mediaId, msgId))
+                                        }
                                     }
                                 }
-                                parsed.reactions.forEach { reactionBatch.add(it.copy(messageId = msgId)) }
-                                parsed.mediaRefs.forEach { ref ->
-                                    mediaResolver.resolve(ref, firstMeta.folderPath)?.let { mediaId ->
-                                        db.mediaDao().linkToMessage(mediaId, msgId, threadId)
-                                    }
-                                }
+                                if (reactionBatch.isNotEmpty()) db.reactionDao().insertAll(reactionBatch)
+                                if (linkBatch.isNotEmpty()) db.mediaDao().linkAll(linkBatch, threadId)
                             }
-                            if (reactionBatch.isNotEmpty()) db.reactionDao().insertAll(reactionBatch)
                         }
                         totalMessages += count
                         status = if (count > 0) "ok" else "empty"

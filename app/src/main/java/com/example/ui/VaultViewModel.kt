@@ -186,7 +186,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val _isSearching = MutableStateFlow(false)
     val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
 
-    // Distinct senders helper for Settings "My Names"
+    // Distinct senders helper for Settings \"My Names\"
     private val _knownSenders = MutableStateFlow<List<String>>(emptyList())
     val knownSenders: StateFlow<List<String>> = _knownSenders.asStateFlow()
 
@@ -271,8 +271,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
+            // Same folder picked again -> resume (keep finished files), new folder -> full reindex.
+            val current = settings.value
+            val sameSource = current.sourceType == "folder" && current.treeUri == uri.toString()
             repo.prefs.setTreeUri(uri.toString())
-            ExportIndexWorker.enqueue(getApplication(), uri.toString(), fullReindex = true)
+            ExportIndexWorker.enqueue(getApplication(), uri.toString(), fullReindex = !sameSource)
         }
     }
 
@@ -286,8 +289,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             val uriStrings = uris.map { it.toString() }
+            // Same ZIP set picked again -> resume real (finished entries are skipped,
+            // media already extracted is NOT copied again). Different ZIP set -> full reindex.
+            val current = settings.value
+            val sameSource = current.sourceType == "zip" && current.zipUris == uriStrings
             repo.prefs.setZipUris(uriStrings)
-            ExportIndexWorker.enqueueZips(getApplication(), uriStrings, fullReindex = true)
+            ExportIndexWorker.enqueueZips(getApplication(), uriStrings, fullReindex = !sameSource)
         }
     }
 
