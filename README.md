@@ -1,4 +1,4 @@
-# InstaVault — أرشيف إنستغرام المحلي (Offline)
+# InstInfo — أرشيف إنستغرام المحلي (Offline)
 
 تطبيق أندرويد مبني بـ **Kotlin + Jetpack Compose (Material 3)**، بالعربية أولاً (RTL) مع دعم الإنجليزية (LTR)، يقرأ ملف تصدير إنستغرام بصيغة **HTML + الوسائط** محلياً بالكامل بدون إنترنت وبدون حساب وبدون إعلانات.
 
@@ -40,5 +40,5 @@
 
 ### التكامل المستمر (GitHub Actions)
 
-- `build-apk.yml` يشغّل الاختبارات ثم يبني APK Debug و يرفعه كـ Artifact و ينشره في Release موسوم `latest`.
+- `build-apk.yml` يشغّل الاختبارات ثم يبني APK Debug و يرفعه كـ Artifact (`InstInfo-debug-apk`) و ينشره في Release موسوم `latest` باسم `InstInfo Debug Build`.
 - **إمضاء ثابت للأندرويد:** أضف Secret باسم `DEBUG_KEYSTORE_BASE64` في المستودع (نتيجة `base64 debug.keystore`). بدونه يولّد الـ workflow مفتاحاً مؤقتاً لكل تشغيل، و حينها لا يمكن تحديث التطبيق فوق نسخة قديمة.
