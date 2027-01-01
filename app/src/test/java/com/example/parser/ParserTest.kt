@@ -242,6 +242,28 @@ class ParserTest {
     }
 
     @Test
+    fun savedMusicBlockGetsSearchLinkForResave() {
+        val block = """
+            <div class="_a6-g">
+              <div class="_a6-p"><table>
+                <tr><td>Title</td><td>Some Song</td></tr>
+                <tr><td>Artist</td><td>Some Artist</td></tr>
+              </table></div>
+            </div>
+        """.trimIndent()
+        val entity = ActivityParser.parseBlock(
+            blockHtml = block,
+            sourceFile = "your_instagram_activity/saved/saved_music.html",
+            category = "saved_music",
+            pageHeading = "Saved music"
+        )
+        assertNotNull(entity)
+        assertTrue(entity!!.url.startsWith("https://www.instagram.com/explore/search/keyword/?q="))
+        assertTrue(entity.url.contains("Some%20Song"))
+        assertTrue(entity.url.contains("Some%20Artist"))
+    }
+
+    @Test
     fun activityFallbackHandlesUnstructuredBlock() {
         val block = "<div class=\"_a6-g\"><table><tr><td>Advertiser</td><td>Shop</td></tr></table></div>"
         val entity = ActivityParser.parseBlockFallback(block, "ads.html", "advertiser", "Advertisers")

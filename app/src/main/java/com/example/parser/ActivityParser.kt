@@ -141,8 +141,27 @@ object ActivityParser {
             onGenericBatch(genericRows.toList())
         }
 
-        // Fallback if the HTML had no _a6-g blocks at all (handled separately by GenericHtmlParser in the scanners)
+        // Fallback if the HTML had no _a6-g blocks at all (handled separately by GenericHtmlParser in ExportScanner)
         return if (result.blockCount == 0 && total == 0) 0 else total
+    }
+
+    private const val INSTAGRAM_SEARCH_URL = "https://www.instagram.com/explore/search/keyword/?q="
+
+    /**
+     * Saved music rows carry only Title and Artist (no link in the export).
+     * Build an Instagram search link for them so the same "re-save" queue works for music.
+     */
+    fun resaveUrl(category: String, title: String, subtitle: String, url: String): String {
+        val trimmed = url.trim()
+        if (trimmed.startsWith("http")) return trimmed
+        if (category != "saved_music") return trimmed
+        val query = listOf(title, subtitle)
+            .map { it.replace(Regex("""^(Title|Artist)\s*[:\-•]\s*""", RegexOption.IGNORE_CASE), "").trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" ")
+        if (query.isBlank()) return ""
+        return INSTAGRAM_SEARCH_URL + java.net.URLEncoder.encode(query, "UTF-8").replace("+", "%20")
     }
 
     fun parseBlock(
@@ -216,11 +235,12 @@ object ActivityParser {
         }
         val subtitle = subtitleParts.joinToString(" • ").take(800)
 
+        val finalTitle = title.ifBlank { pageHeading }
         return ActivityEntity(
             category = category,
-            title = title.ifBlank { pageHeading },
+            title = finalTitle,
             subtitle = subtitle,
-            url = url,
+            url = resaveUrl(category, finalTitle, subtitle, url),
             sourceFile = sourceFile,
             timestamp = timestamp
         )
@@ -263,11 +283,13 @@ object ActivityParser {
                 ArabicDateParser.parseToEpochMillis(p).takeIf { it > 0L }
             } ?: 0L
         }
+        val fallbackTitle = pieces.first().take(180)
+        val fallbackSubtitle = pieces.drop(1).joinToString(" • ").take(800).ifBlank { pageHeading }
         return ActivityEntity(
             category = category,
-            title = pieces.first().take(180),
-            subtitle = pieces.drop(1).joinToString(" • ").take(800).ifBlank { pageHeading },
-            url = url,
+            title = fallbackTitle,
+            subtitle = fallbackSubtitle,
+            url = resaveUrl(category, fallbackTitle, fallbackSubtitle, url),
             sourceFile = sourceFile,
             timestamp = timestamp
         )
