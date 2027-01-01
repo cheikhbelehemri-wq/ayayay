@@ -246,7 +246,8 @@ interface ReactionDao {
 
 @Dao
 interface ActivityDao {
-    @Query("SELECT * FROM activities WHERE (:category = 'all' OR category = :category) AND (:query = '' OR title LIKE '%' || :query || '%' OR subtitle LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%') ORDER BY timestamp DESC, id ASC LIMIT :limit OFFSET :offset")
+    // Saved music rows indexed before links existed get an Instagram search link for the re-save queue.
+    @Query("SELECT id, category, title, subtitle, CASE WHEN url LIKE 'http%' THEN url WHEN category = 'saved_music' THEN 'https://www.instagram.com/explore/search/keyword/?q=' || title || ' ' || subtitle ELSE url END AS url, sourceFile, timestamp FROM activities WHERE (:category = 'all' OR category = :category) AND (:query = '' OR title LIKE '%' || :query || '%' OR subtitle LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%' OR category = 'saved_music') ORDER BY timestamp DESC, id ASC LIMIT :limit OFFSET :offset")
     suspend fun getPaged(category: String, query: String, limit: Int, offset: Int): List<ActivityEntity>
 
     @Query("SELECT COUNT(*) FROM activities WHERE (:category = 'all' OR category = :category)")
@@ -258,13 +259,13 @@ interface ActivityDao {
     @Query("SELECT category, COUNT(*) as count FROM activities GROUP BY category ORDER BY count DESC")
     suspend fun getCountsByCategory(): List<CategoryCount>
 
-    @Query("SELECT category, COUNT(*) as count FROM activities WHERE url LIKE 'http%' GROUP BY category ORDER BY count DESC")
+    @Query("SELECT category, COUNT(*) as count FROM activities WHERE (url LIKE 'http%' OR category = 'saved_music') GROUP BY category ORDER BY count DESC")
     fun observeLinkCountsByCategory(): Flow<List<CategoryCount>>
 
-    @Query("SELECT * FROM activities WHERE category = :category AND url LIKE 'http%' ORDER BY timestamp DESC, id ASC")
+    @Query("SELECT id, category, title, subtitle, CASE WHEN url LIKE 'http%' THEN url WHEN category = 'saved_music' THEN 'https://www.instagram.com/explore/search/keyword/?q=' || title || ' ' || subtitle ELSE url END AS url, sourceFile, timestamp FROM activities WHERE category = :category AND (url LIKE 'http%' OR category = 'saved_music') ORDER BY timestamp DESC, id ASC")
     suspend fun getActionableByCategory(category: String): List<ActivityEntity>
 
-    @Query("SELECT * FROM activities WHERE title LIKE '%' || :query || '%' OR subtitle LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%' ORDER BY timestamp DESC LIMIT 100")
+    @Query("SELECT id, category, title, subtitle, CASE WHEN url LIKE 'http%' THEN url WHEN category = 'saved_music' THEN 'https://www.instagram.com/explore/search/keyword/?q=' || title || ' ' || subtitle ELSE url END AS url, sourceFile, timestamp FROM activities WHERE title LIKE '%' || :query || '%' OR subtitle LIKE '%' || :query || '%' OR url LIKE '%' || :query || '%' ORDER BY timestamp DESC LIMIT 100")
     suspend fun search(query: String): List<ActivityEntity>
 
     @Query("SELECT COUNT(*) FROM activities")
