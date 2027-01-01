@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -107,26 +108,20 @@ interface MessageDao {
     @Query("SELECT DISTINCT sender FROM messages WHERE sender != '' ORDER BY sender ASC")
     suspend fun getDistinctSenders(): List<String>
 
-    @Query("UPDATE messages SET isMine = 1 WHERE sender IN (:myNames)")
+    @Query("UPDATE messages SET isMine = 1 WHERE LOWER(TRIM(sender)) IN (:myNames)")
     suspend fun markSendersAsMine(myNames: List<String>)
 
     @Query("""
         UPDATE messages SET isMine = 
             CASE 
-                WHEN sender IN (:myNames) THEN 1
-                WHEN EXISTS (SELECT 1 FROM threads t WHERE t.threadId = messages.threadId AND LOWER(TRIM(t.title)) = LOWER(TRIM(messages.sender))) THEN 0
-                ELSE 1
+                WHEN LOWER(TRIM(sender)) IN (:myNames) THEN 1
+                ELSE 0
             END
     """)
     suspend fun reapplyMineWithCustomNames(myNames: List<String>)
 
-    @Query("""
-        UPDATE messages SET isMine = 
-            CASE 
-                WHEN EXISTS (SELECT 1 FROM threads t WHERE t.threadId = messages.threadId AND LOWER(TRIM(t.title)) = LOWER(TRIM(messages.sender))) THEN 0
-                ELSE 1
-            END
-    """)
+    // Unknown sender is never treated as me (fixes group chats).
+    @Query("UPDATE messages SET isMine = 0")
     suspend fun reapplyMineDefault()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -179,6 +174,14 @@ interface MediaDao {
 
     @Query("UPDATE media SET messageId = :messageId, threadId = :threadId WHERE id = :mediaId")
     suspend fun linkToMessage(mediaId: Long, messageId: Long, threadId: String)
+
+    // Batches many media->message links in ONE transaction (avoids one write transaction per link).
+    @Transaction
+    suspend fun linkAll(links: List<MediaMessageLink>, threadId: String) {
+        for (link in links) {
+            linkToMessage(link.mediaId, link.messageId, threadId)
+        }
+    }
 
     @Query("UPDATE media SET messageId = :messageId, threadId = :threadId WHERE relativePath LIKE '%' || :suffix")
     suspend fun linkByPathSuffix(suffix: String, messageId: Long, threadId: String): Int
