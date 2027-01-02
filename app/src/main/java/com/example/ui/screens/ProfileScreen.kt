@@ -243,8 +243,8 @@ fun ProfileScreen(
             Button(
                 onClick = { openExternalInstagramProfile(context, account.username) },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = cs.onSurface,
-                    contentColor = cs.surface
+                    containerColor = cs.primary,
+                    contentColor = cs.onPrimary
                 ),
                 modifier = Modifier
                     .fillMaxWidth()

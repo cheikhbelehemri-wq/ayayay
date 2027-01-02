@@ -422,8 +422,8 @@ fun WelcomeScreen(
                     .testTag("pick_zip_file_button"),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = cs.onSurface,
-                    contentColor = cs.surface
+                    containerColor = cs.primary,
+                    contentColor = cs.onPrimary
                 ),
                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
             ) {

@@ -267,15 +267,15 @@ fun ChatDetailScreen(
                         },
                         label = { Text(strings.mediaOnlyFilter) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = cs.onSurface,
-                            selectedLabelColor = cs.surface,
+                            selectedContainerColor = cs.primaryContainer,
+                            selectedLabelColor = cs.onPrimaryContainer,
                             containerColor = cs.surface
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = mediaOnly,
                             borderColor = cs.outlineVariant,
-                            selectedBorderColor = cs.onSurface
+                            selectedBorderColor = cs.primary
                         ),
                         modifier = Modifier.testTag("chat_media_only_chip")
                     )

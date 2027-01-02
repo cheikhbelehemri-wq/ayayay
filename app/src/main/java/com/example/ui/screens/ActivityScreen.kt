@@ -760,15 +760,15 @@ fun ActivityScreen(
                                             onClick = { onSelectCategory(key) },
                                             label = { Text(if (count > 0) "$label (${formatCount(count)})" else label) },
                                             colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = cs.onSurface,
-                                                selectedLabelColor = cs.surface,
+                                                selectedContainerColor = cs.primaryContainer,
+                                                selectedLabelColor = cs.onPrimaryContainer,
                                                 containerColor = cs.surface
                                             ),
                                             border = FilterChipDefaults.filterChipBorder(
                                                 enabled = true,
                                                 selected = selectedCategoryKey == key,
                                                 borderColor = cs.outlineVariant,
-                                                selectedBorderColor = cs.onSurface
+                                                selectedBorderColor = cs.primary
                                             ),
                                             modifier = Modifier.testTag("activity_chip_$key")
                                         )

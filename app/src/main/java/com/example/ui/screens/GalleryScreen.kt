@@ -315,15 +315,15 @@ fun GalleryScreen(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = cs.onSurface,
-                                selectedLabelColor = cs.surface,
+                                selectedContainerColor = cs.primaryContainer,
+                                selectedLabelColor = cs.onPrimaryContainer,
                                 containerColor = cs.surface
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = selected,
                                 borderColor = cs.outlineVariant,
-                                selectedBorderColor = cs.onSurface
+                                selectedBorderColor = cs.primary
                             ),
                             modifier = Modifier.testTag("gallery_tab_$key")
                         )

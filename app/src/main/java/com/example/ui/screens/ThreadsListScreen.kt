@@ -176,15 +176,15 @@ fun ThreadsListScreen(
                             },
                             label = { Text(if (count > 0) "$label ($count)" else label) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = cs.onSurface,
-                                selectedLabelColor = cs.surface,
+                                selectedContainerColor = cs.primaryContainer,
+                                selectedLabelColor = cs.onPrimaryContainer,
                                 containerColor = cs.surface
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = selectedTab == key,
                                 borderColor = cs.outlineVariant,
-                                selectedBorderColor = cs.onSurface
+                                selectedBorderColor = cs.primary
                             ),
                             modifier = Modifier.testTag("messages_tab_$key")
                         )
