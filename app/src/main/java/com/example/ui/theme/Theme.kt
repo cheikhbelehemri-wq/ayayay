@@ -9,6 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -64,9 +65,21 @@ private val LightColorScheme = lightColorScheme(
     onSurfaceVariant = LightOnSurfaceVariant,
     surfaceContainerLow = LightSurfaceContainerLow,
     surfaceContainerHigh = LightSurfaceContainerHigh,
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFF1EAE0),
+    surfaceContainerHighest = Color(0xFFE5DBCD),
+    surfaceDim = Color(0xFFDDD3C5),
+    surfaceBright = Color(0xFFFFFDF9),
     outline = LightOutline,
     outlineVariant = LightOutlineVariant,
-    error = StatusErrorRed
+    error = StatusErrorRed,
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFADAD4),
+    onErrorContainer = Color(0xFF400D08),
+    inverseSurface = Color(0xFF1C1917),
+    inverseOnSurface = Color(0xFFF6F2EB),
+    inversePrimary = DarkTerracottaPrimary,
+    scrim = Color(0xFF000000)
 )
 
 private val VaultShapes = Shapes(
